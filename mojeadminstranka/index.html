@@ -23,9 +23,6 @@
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.5 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.65 4.36A9 9 0 0 0 20.5 15"/></symbol>
   <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
   <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></symbol>
-  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
-  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
-  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-users" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
   <symbol id="i-money" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.01M18 12h.01"/></symbol>
   <symbol id="i-funnel" viewBox="0 0 24 24"><path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/></symbol>
@@ -76,23 +73,13 @@
 
   <section id="dash" class="shell" hidden aria-label="Správce">
     <aside class="sidebar" id="sidebar">
-      <div class="sb-top">
-        <div class="sb-brand">Moji chlupáči<small>Správce · ostrý provoz</small></div>
-        <button type="button" class="sb-toggle" id="nav-toggle" aria-expanded="false" aria-controls="nav-menu">Nabídka</button>
-      </div>
-      <div class="sb-menu" id="nav-menu">
+      <div class="sb-brand">Moji chlupáči<small>Správce · ostrý provoz</small></div>
+      <div class="sb-menu">
         <nav class="sb-nav" aria-label="Stránky správce">
-          <a href="#k-reseni" data-page="k-reseni">K řešení<span class="nb" id="nb-k-reseni" hidden></span><span class="sr-only" id="nb-k-reseni-t"></span></a>
-          <p class="sb-group">Stav</p>
-          <a href="#uzivatele" data-page="uzivatele">Uživatelé a cesta<span class="nb" id="nb-uzivatele" hidden></span><span class="sr-only" id="nb-uzivatele-t"></span></a>
+          <a href="#prehled" data-page="prehled">Přehled<span class="nb" id="nb-prehled" hidden></span><span class="sr-only" id="nb-prehled-t"></span></a>
+          <a href="#uzivatele" data-page="uzivatele">Uživatelé<span class="nb" id="nb-uzivatele" hidden></span><span class="sr-only" id="nb-uzivatele-t"></span></a>
           <a href="#penize" data-page="penize">Peníze<span class="nb" id="nb-penize" hidden></span><span class="sr-only" id="nb-penize-t"></span></a>
-          <a href="#kvalita" data-page="kvalita">Kvalita aplikace<span class="nb" id="nb-kvalita" hidden></span><span class="sr-only" id="nb-kvalita-t"></span></a>
-          <a href="#data" data-page="data">Data a bezpečnost<span class="nb" id="nb-data" hidden></span><span class="sr-only" id="nb-data-t"></span></a>
-          <a href="#provoz" data-page="provoz">Provoz serveru<span class="nb" id="nb-provoz" hidden></span><span class="sr-only" id="nb-provoz-t"></span></a>
-          <p class="sb-group">Práce</p>
-          <a href="#hlaseni" data-page="hlaseni">Hlášení od lidí<span class="nb" id="nb-hlaseni" hidden></span><span class="sr-only" id="nb-hlaseni-t"></span></a>
-          <a href="#vydani" data-page="vydani">Vydání a testeři<span class="nb" id="nb-vydani" hidden></span><span class="sr-only" id="nb-vydani-t"></span></a>
-          <a href="#brzda" data-page="brzda">Nouzová brzda<span class="nb" id="nb-brzda" hidden></span><span class="sr-only" id="nb-brzda-t"></span></a>
+          <a href="#provoz" data-page="provoz">Provoz<span class="nb" id="nb-provoz" hidden></span><span class="sr-only" id="nb-provoz-t"></span></a>
         </nav>
         <div class="sb-actions">
           <button type="button" class="btn-dark" id="refresh"><span>Obnovit</span><span class="nest"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></span></button>
@@ -103,7 +90,6 @@
     <div class="page">
       <header class="page-head">
         <h1 id="page-title" tabindex="-1"></h1>
-        <p id="page-lead" class="page-lead"></p>
         <p class="meta"><span id="updated" aria-live="polite"></span> <span id="loaded"></span></p>
       </header>
       <p id="demo-note" class="notice" hidden>Ukázková data, nic se nenačítá ze serveru.</p>

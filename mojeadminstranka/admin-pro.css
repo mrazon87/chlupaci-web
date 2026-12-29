@@ -1,11 +1,11 @@
-/* Moji chlupáči: správce jako stránkový přehled (vrstva nad admin.css). Úřední vzhled: tmavý levý panel, světlá plocha, husté tabulky, karty s barevným levým okrajem.
-   Jen světlý vzhled (tmavý režim z dřívějška vypadl). Systémové písmo, žádná síť, žádné knihovny, žádné inline styly. */
+/* Moji chlupáči: správce jako stránkový přehled (vrstva nad admin.css). Úřední vzhled: tmavý levý panel, světlá plocha, husté tabulky, karty v jednom sloupci.
+   Světlý i tmavý vzhled podle systému. Systémové písmo, žádná síť, žádné knihovny, žádné inline styly. */
 .admin{
   --bg:#F3F5F8; --surface:#FFFFFF; --on-card:#F1F5F9; --ink:#111827; --on-ink:#FFFFFF;
   --muted:#4B5563; --faint:#4B5563; --quiet:#6B7280; --line:#E5E7EB; --tab-on:#F1F5F9;
-  --accent:#0F766E; --accent-fill:#0F766E; --accent-soft:#E6F4F1; --accent-ink:#0F5E57; --mint:#5FB3AA; --mint-text:#CBD5E1;
+  --accent:#0F766E; --accent-fill:#0F766E; --accent-soft:#E6F4F1; --accent-ink:#0F5E57; --mint:#5FB3AA; --band:#5E9F97;
   --amber:#D97706; --amber-ink:#8A4B08; --amber-soft:#FEF3C7; --red:#DC2626; --red-ink:#991B1B; --red-soft:#FEE2E2;
-  --ok:#059669; --ok-ink:#065F46; --ok-soft:#D1FAE5; --track:#E5E7EB; --c-a:#0F766E; --c-b:#D97706; --deep:#1F2937; --pet-a:#0F766E; --cat:#B45309;
+  --ok:#059669; --ok-ink:#065F46; --ok-soft:#D1FAE5; --track:#E5E7EB; --c-a:#0F766E; --c-b:#D97706; --pet-a:#0F766E; --cat:#B45309;
   --font:-apple-system,"SF Pro Text","Inter","Segoe UI",system-ui,Helvetica,Arial,sans-serif; --display:var(--font);
   --field-line:#D1D5DB; --ink-2:#374151; --red-line:#FCA5A5; --accent-line:#99D3CB; --teal:#0D9488; --teal-ink:#115E59; --code-bg:#111827;
   --side:#111827; --side-on:#1F2937; --side-ink:#CBD5E1; --side-faint:#94A3B8;
@@ -36,50 +36,43 @@
 .admin .btn-soft:hover{background:var(--tab-on);box-shadow:none}
 .admin .nest{width:24px;height:24px;background:rgba(255,255,255,.18)}
 .admin .nest .ic{width:14px;height:14px}
-.admin .btn-dark.sm,.admin .btn-soft.sm{min-height:32px;padding:0 12px;font-size:13px;border-radius:7px}
+.admin .btn-dark,.admin .btn-soft{min-height:44px}
+.admin .btn-dark.sm,.admin .btn-soft.sm{min-height:44px;padding:0 12px;font-size:13px;border-radius:7px}
 .admin a.btn-dark.sm{display:inline-flex;align-items:center}
 .admin .btn-dark:disabled,.admin .btn-soft:disabled{opacity:.55;cursor:progress}
 
-/* rám: levý panel a stránka */
+/* rám: levý panel a stránka; na úzkém displeji pruh se čtyřmi záložkami */
 .shell{display:block;min-height:100vh}
-.sidebar{background:var(--side);color:var(--side-ink);padding:12px 12px 16px;position:relative;z-index:2}
-.sb-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.sb-brand{color:#fff;font-weight:700;font-size:15px;line-height:18px;padding:4px 8px}
+.sidebar{background:var(--side);color:var(--side-ink);padding:8px;position:relative;z-index:2}
+.sb-brand{color:#fff;font-weight:700;font-size:15px;line-height:18px;padding:10px 8px 8px}
 .sb-brand small{display:block;font-weight:500;font-size:12px;line-height:16px;color:var(--side-faint);margin-top:2px}
-.sb-toggle{min-height:44px;padding:0 16px;border:1px solid #334155;border-radius:8px;background:var(--side-on);color:#fff;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
-.sb-toggle:focus-visible,.sidebar a:focus-visible,.sidebar button:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.sb-menu{display:none;margin-top:12px}
-.sidebar.open .sb-menu{display:block}
-.sb-nav{display:flex;flex-direction:column;gap:2px}
-.sb-nav a{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:0 10px;border-radius:8px;color:var(--side-ink);text-decoration:none;font-size:14px;font-weight:500}
+.sidebar a:focus-visible,.sidebar button:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.sb-nav{display:flex;gap:2px;margin-top:4px}
+.sb-nav a{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;padding:0 6px;border-radius:8px;color:var(--side-ink);text-decoration:none;font-size:13px;font-weight:500}
 .sb-nav a:hover{background:var(--side-on);color:#fff}
 .sb-nav a[aria-current="page"]{background:var(--side-on);color:#fff;font-weight:700}
-.sb-group{margin:14px 10px 4px;font-size:11px;line-height:16px;letter-spacing:.09em;text-transform:uppercase;color:var(--side-faint);font-weight:600}
 .nb{min-width:22px;padding:1px 7px;border-radius:99px;font-size:11px;line-height:16px;font-weight:700;text-align:center}
 .nb.bad{background:#DC2626;color:#fff}
 .nb.watch{background:#F59E0B;color:#111827}
-.sb-actions{display:flex;flex-direction:column;gap:8px;margin-top:16px}
-.sb-actions > *{width:100%}
-.sidebar .btn-dark{background:#fff;color:#111827}
-.sidebar .btn-dark:hover{background:#E5E7EB}
-.sidebar .btn-dark .nest{background:rgba(17,24,39,.12)}
-.sidebar .btn-soft{background:transparent;color:var(--side-ink);border-color:#334155}
-.sidebar .btn-soft:hover{background:var(--side-on);color:#fff}
+.sb-actions{position:absolute;right:8px;top:8px;display:flex;gap:8px}
+.sidebar .btn-dark,.sidebar .btn-soft{background:transparent;color:var(--side-ink);border-color:#334155;padding:0 12px}
+.sidebar .btn-dark:hover,.sidebar .btn-soft:hover{background:var(--side-on);color:#fff}
+.sidebar .nest,.sidebar .sb-actions .ic{display:none}
 
-.page{padding:16px var(--gutter) 48px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.page{padding:16px 14px 48px;min-width:0;display:flex;flex-direction:column;gap:14px}
 .page-head h1{outline:none}
 .page-head h1:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:4px}
-.page-head .page-lead{margin-top:2px;font-size:14px;line-height:20px;color:var(--muted)}
-.page-head .meta{margin-top:4px;font-size:12px;line-height:16px;color:var(--faint)}
+.page-head .meta{margin-top:2px;font-size:13px;line-height:18px;color:var(--faint)}
 
-@media (min-width:900px){
-  .shell{display:grid;grid-template-columns:232px minmax(0,1fr)}
-  .sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;padding:16px 10px}
-  .sb-toggle{display:none}
-  .sb-menu{display:flex;flex-direction:column;min-height:calc(100% - 52px);margin-top:10px}
-  .sb-nav a{min-height:36px}
-  .sb-actions{margin-top:auto;padding-top:16px}
-  .page{padding:22px 28px 56px;max-width:1500px}
+@media (min-width:761px){
+  .shell{display:grid;grid-template-columns:200px minmax(0,1fr)}
+  .sidebar{position:sticky;top:0;height:100vh;overflow-y:auto;padding:16px 10px;display:flex;flex-direction:column}
+  .sb-menu{display:flex;flex-direction:column;flex:1;margin-top:6px}
+  .sb-nav{flex-direction:column}
+  .sb-nav a{flex:none;justify-content:space-between;padding:0 10px;font-size:14px}
+  .sb-actions{position:static;flex-direction:column;margin-top:auto;padding-top:16px}
+  .sb-actions > *{width:100%;justify-content:center}
+  .page{padding:22px 28px 56px;max-width:1080px}
 }
 
 /* karty: ploché, s tenkým rámem */
@@ -92,7 +85,6 @@
 .admin .bento{gap:12px}
 .admin .mini dt{font-size:12px}
 .admin .mini dd{font-size:20px;line-height:26px;font-weight:700;letter-spacing:0}
-.admin .mini.since dd{font-size:24px;line-height:30px}
 .admin .kpi b{font-size:28px;line-height:32px;font-weight:700;letter-spacing:-.02em}
 .admin .igbig b{font-size:36px;line-height:40px;font-weight:700}
 .admin .srow{min-height:40px;font-size:14px}
@@ -110,20 +102,12 @@
 .admin .verdict.ok{background:var(--ok-soft);color:var(--ok-ink)}
 .admin .tip{border-radius:8px}
 .admin .seg-ctl{border:1px solid var(--field-line);background:var(--surface);border-radius:8px;padding:2px}
-.admin .seg-ctl button{border-radius:6px;min-height:32px;color:var(--muted)}
+.admin .seg-ctl button{border-radius:6px;min-height:44px;color:var(--muted)}
 .admin .seg-ctl button[aria-pressed="true"]{background:var(--ink);color:var(--on-ink)}
 .admin .rtag{border-radius:6px}
 .admin .error{background:var(--red-soft);color:var(--red-ink);border:1px solid var(--red-line);border-radius:8px;font-size:14px;line-height:20px}
 .admin .notice{background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent-line);border-radius:8px;font-size:14px;line-height:20px}
 .admin .chk .box{color:var(--on-ink)}
-
-/* hero (Uživatelé celkem): tmavá plocha jako levý panel */
-.admin .card.dark-hero{padding:0;background:var(--deep);border-color:var(--deep);color:#fff}
-.admin .hero-num{font-family:var(--font);font-weight:700;letter-spacing:-.03em;font-size:clamp(32px,6vw,44px);background:none;color:#fff;-webkit-text-fill-color:#fff}
-.admin .hero-block{padding:18px 20px}
-.admin .hero-sub,.admin .dark-hero .eyebrow{color:#CBD5E1}
-.admin .trend{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#fff}
-.admin .trend.down{color:#FCD34D}
 
 /* grafy */
 .admin .plot{height:200px}
@@ -137,45 +121,77 @@
 .admin .enroll img{border:1px solid var(--line)}
 .admin .enroll code{background:var(--on-card)}
 
-/* K řešení */
-.att{grid-column:1/-1;min-width:0;display:flex;flex-direction:column;gap:14px}
-.verdict-bar{display:flex;align-items:center;gap:14px;background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--amber);border-radius:10px;padding:14px 16px}
-.verdict-bar.bad{border-left-color:var(--red)}
-.verdict-bar.ok{border-left-color:var(--ok)}
-.vdot{width:14px;height:14px;border-radius:50%;flex-shrink:0;background:var(--amber)}
-.verdict-bar.bad .vdot{background:var(--red)}
-.verdict-bar.ok .vdot{background:var(--ok)}
-.v-t{font-size:16px;line-height:22px;font-weight:700}
-.v-s{font-size:13px;line-height:18px;color:var(--muted);margin-top:2px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-.kt{display:flex;flex-direction:column;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-width:0}
-.tl{font-size:12px;line-height:16px;color:var(--muted)}
-.kt b{font-size:22px;line-height:28px;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.tc{font-size:12px;line-height:16px;font-weight:600}
-.tc.up{color:var(--ok-ink)}
-.tc.dn{color:var(--red-ink)}
-.tc.fl{color:var(--muted);font-weight:500}
-.filters{display:flex;flex-wrap:wrap;gap:6px}
-.filters button{min-height:36px;padding:0 12px;border:1px solid var(--field-line);border-radius:8px;background:var(--surface);color:var(--ink-2);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
-.filters button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--on-ink)}
-.att-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;align-items:start}
-.att-col{min-width:0}
-.att-h{display:flex;align-items:center;gap:7px;margin-bottom:8px;font-size:12px;line-height:16px;letter-spacing:.07em;text-transform:uppercase}
-.att-h.r{color:var(--red-ink)} .att-h.a{color:var(--amber-ink)} .att-h.t{color:var(--teal-ink)}
-.adot{width:9px;height:9px;border-radius:50%;flex-shrink:0;display:inline-block}
-.adot.r{background:var(--red)} .adot.a{background:var(--amber)} .adot.t{background:var(--teal)}
-.its{display:flex;flex-direction:column;gap:9px}
-.it{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--quiet);border-radius:10px;padding:12px 13px;min-width:0}
-.it.bad{border-left-color:var(--red)} .it.watch{border-left-color:var(--amber)} .it.improve{border-left-color:var(--teal)}
-.it-t{font-size:14px;line-height:19px;font-weight:700;letter-spacing:0;color:var(--ink)}
-.it-d{margin-top:5px;font-size:13px;line-height:19px;color:var(--muted)}
-.ev{margin-top:5px;font-size:12px;line-height:17px;color:var(--faint)}
+/* dlaždice */
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (min-width:1000px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.kt{display:flex;flex-direction:column;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
+.tl,.tc{font-size:13px;line-height:18px;color:var(--muted)}
+.kt b{font-size:26px;line-height:32px;font-weight:700;overflow-wrap:anywhere}
+
+/* stavové štítky, velká věta, řádky */
+.admin .st{border-radius:99px;font-size:12px;line-height:18px;font-weight:700;padding:2px 10px;background:var(--on-card);color:var(--muted);text-align:center}
+.admin .st.ok{background:var(--ok-soft);color:var(--ok-ink)}
+.admin .st.w{background:var(--amber-soft);color:var(--amber-ink)}
+.admin .st.bad{background:var(--red-soft);color:var(--red-ink)}
+.admin p.big{font-size:20px;line-height:26px;font-weight:700}
+.admin p.big.none{font-size:15px;color:var(--muted)}
+.states .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-height:44px;padding:8px 0}
+.states .row + .row{box-shadow:inset 0 1px 0 var(--line)}
+.states .row > div:nth-child(2){flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.states .row > div:nth-child(2) > p:first-child{font-weight:600}
+.states .row > b{font-weight:700}
 .ev b{color:var(--ink);font-weight:600}
-.snz{margin-top:5px;font-size:12px;line-height:17px;font-weight:600;color:var(--amber-ink)}
-.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.it-a{font-style:italic}
+.snz{font-size:12px;line-height:17px;font-weight:600;color:var(--amber-ink)}
+.acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.states .row > a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
+.states .row .acts a.btn-soft{display:inline-flex;align-items:center}
 .snz-opts{display:inline-flex;gap:6px}
-.att-two{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
-@media (min-width:1100px){.att-two{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}}
+.filters{display:flex;flex-wrap:wrap;gap:6px}
+.filters button{min-height:44px;padding:0 12px;border:1px solid var(--field-line);border-radius:8px;background:var(--surface);color:var(--ink-2);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.filters button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--on-ink)}
+
+/* rozbalovací sekce */
+.fold{background:var(--surface);border:1px solid var(--line);border-radius:10px;scroll-margin-top:12px;min-width:0}
+.fold > summary{cursor:pointer;position:relative;min-height:48px;padding:8px 40px 8px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-weight:700;list-style:none}
+.fold > summary::-webkit-details-marker{display:none}
+.fold > summary::after{content:"›";position:absolute;right:16px;top:50%;margin-top:-10px;font-size:20px;line-height:20px;color:var(--quiet);transform:rotate(90deg)}
+.fold[open] > summary::after{transform:rotate(-90deg)}
+.fold > summary .sub{font-weight:400}
+.fold > .in{display:flex;flex-direction:column;gap:12px;padding:0 16px 16px;min-width:0}
+.admin .fold > .in > .card{border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0 0}
+.admin .fold > .in > .card:only-child > .card-head h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.fold .wide{display:table}
+.fold .narrow{display:none}
+.fold .tbl tr.now > *{background:var(--on-card)}
+.mrow{padding:8px 0;font-weight:600}
+.mrow .sub{font-weight:400}
+.mrow + .mrow{box-shadow:inset 0 1px 0 var(--line)}
+
+/* předpověď: pásmo, střední odhad, skutečnost */
+.metric{display:grid;grid-template-columns:170px minmax(0,1fr) 170px;gap:14px;align-items:center;padding:12px 0}
+.metric + .metric{border-top:1px solid var(--line)}
+.metric .m-r{display:flex;flex-direction:column;align-items:flex-end;text-align:right}
+.metric .bar{position:relative;height:16px;background:var(--track);border-radius:4px}
+.metric .bar i{position:absolute;top:0;bottom:0;background:var(--band);border-radius:4px}
+.metric .bar u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.metric .bar em{position:absolute;top:50%;width:18px;height:18px;border-radius:50%;margin:-9px 0 0 -9px;background:var(--ink);border:3px solid var(--surface)}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;line-height:18px;color:var(--muted)}
+.key i{display:inline-block;margin-right:6px;vertical-align:middle}
+.k-band{width:18px;height:10px;background:var(--band)}
+.k-mid{width:2px;height:14px;background:var(--ink)}
+.k-dot{width:12px;height:12px;border-radius:50%;background:var(--ink)}
+.admin .fc-plot{height:220px;cursor:auto}
+.fc-band{fill:var(--band);fill-opacity:.3;stroke:var(--band)}
+.fc-mid{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-dasharray:5 4}
+.fc-act{fill:none;stroke:var(--ink);stroke-width:3}
+.fc-dot{position:absolute;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:var(--ink)}
+/* popisky měsíců stojí přesně pod body grafu (0 až 11 z 11) */
+.fc-x{position:relative;height:16px;margin-left:42px;font-size:12px;line-height:16px;color:var(--faint)}
+.fc-x span{position:absolute;top:0;white-space:nowrap;transform:translateX(-50%)}
+.fc-x span:first-child{transform:none}
+.fc-x span:last-child{transform:translateX(-100%)}
+
 .log li,.rel li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:6px 0;font-size:13px;line-height:19px}
 .log li+li,.rel li+li{box-shadow:inset 0 1px 0 var(--line)}
 .log time{flex:0 0 96px;color:var(--faint);font-variant-numeric:tabular-nums}
@@ -193,15 +209,17 @@
 .code{margin:6px 0 0;padding:10px 12px;border-radius:8px;background:var(--code-bg);color:#E5E7EB;font:13px/19px ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto;white-space:pre;max-width:100%}
 .bul{display:flex;flex-direction:column;gap:6px;padding-left:18px !important;list-style:disc !important;font-size:14px;line-height:20px}
 
-@media (max-width:899px){
-  .admin .card.dark-hero{flex-direction:column}
-  .att-two .card{min-width:0}
+@media (max-width:760px){
+  .metric{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .metric .bar{grid-column:1/-1;grid-row:2}
+  .metric .m-r{grid-column:2;grid-row:1}
+  .fold .wide{display:none}
+  .fold .narrow{display:flex}
+  .fold .tbl-wrap:has(> .wide){display:none}
+  .fc-x .liche{visibility:hidden}
 }
 @media (max-width:480px){
-  .page{padding:12px 16px 40px}
-  .verdict-bar{align-items:flex-start}
   .log time{flex-basis:100%}
-  .acts .btn-soft.sm,.acts .btn-dark.sm,.filters button{min-height:40px}
   .admin .login-card{padding:22px}
 }
 
@@ -210,8 +228,6 @@
 .admin .rep.done .rep-t,.admin .rep.done .rep-m{opacity:1}
 .admin .rep.done .rep-t{color:var(--muted)}
 .admin .chk[aria-pressed="true"] .box{background:var(--ok-ink)}
-
-.it-a{margin-top:5px;font-size:12px;line-height:17px;font-style:italic;color:var(--muted)}
 
 /* Dodatky: hlavička karty se zalamuje, tabulky se posouvají s náznakem stínu, načítání, skryté položky, části s chybou */
 .admin .card-head{flex-wrap:wrap}
@@ -229,9 +245,9 @@
   .admin{
     --bg:#0B1220; --surface:#151E2E; --on-card:#1B2638; --ink:#E5E7EB; --on-ink:#0B1220; --ink-2:#CBD5E1;
     --muted:#B6BFCC; --faint:#A8B3C4; --quiet:#7B8799; --line:#263246; --tab-on:#1B2638; --field-line:#3A475D;
-    --accent:#5FC4BA; --accent-fill:#0F766E; --accent-soft:rgba(95,196,186,.14); --accent-ink:#7DD3C8; --accent-line:rgba(95,196,186,.4); --mint:#5FB3AA;
+    --accent:#5FC4BA; --accent-fill:#0F766E; --accent-soft:rgba(95,196,186,.14); --accent-ink:#7DD3C8; --accent-line:rgba(95,196,186,.4); --mint:#5FB3AA; --band:#3F8F89;
     --amber:#F59E0B; --amber-ink:#FCD34D; --amber-soft:rgba(245,158,11,.16); --red:#F87171; --red-ink:#FCA5A5; --red-soft:rgba(248,113,113,.16); --red-line:rgba(248,113,113,.45);
-    --ok:#34D399; --ok-ink:#6EE7B7; --ok-soft:rgba(52,211,153,.16); --track:#263246; --c-a:#5FC4BA; --c-b:#F59E0B; --deep:#1B2638; --pet-a:#5FC4BA; --cat:#F59E0B;
+    --ok:#34D399; --ok-ink:#6EE7B7; --ok-soft:rgba(52,211,153,.16); --track:#263246; --c-a:#5FC4BA; --c-b:#F59E0B; --pet-a:#5FC4BA; --cat:#F59E0B;
     --teal:#2DD4BF; --teal-ink:#5EEAD4; --code-bg:#070C16; --side:#070C16; --side-on:#151E2E;
   }
   .admin .btn-soft:hover{background:var(--on-card)}
@@ -240,7 +256,6 @@
     linear-gradient(to left,var(--surface) 30%,transparent) right center/32px 100% no-repeat local,
     linear-gradient(to right,rgba(0,0,0,.6),transparent) left center/12px 100% no-repeat scroll,
     linear-gradient(to left,rgba(0,0,0,.6),transparent) right center/12px 100% no-repeat scroll}
-  .admin .card.dark-hero{border-color:var(--line)}
 }
 
 /* Úzký telefon: tabulky se zalamují (sloupec se neusekne), příkazy se zalamují po znacích */

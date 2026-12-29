@@ -1,5 +1,5 @@
 /* Moji chlupáči – správcovský přehled (mojeadminstranka/index.html, kopie z chlupaci-admin s přihlášením přes Supabase a TOTP). Staví na tokenech ze style.css, žádné další závislosti.
-   Plochý styl jako aplikace: tónované pozadí, bílé karty radius 20 bez rámečku a stínu, tmavá hero karta, tenké linkové ikony. */
+   Plochý styl jako aplikace: tónované pozadí, bílé karty radius 20 bez rámečku a stínu, tenké linkové ikony. */
 
 .admin {
   --amber: #E2A33D;
@@ -91,21 +91,7 @@
 .notice { padding: 12px 16px; border-radius: 14px; background: var(--accent-soft); color: var(--accent-ink); font-size: 15px; line-height: 22px; font-weight: 600; }
 
 /* ---------- Rozvržení karet na stránce (rám a nabídka jsou v admin-pro.css) ---------- */
-.bento { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-
-@media (min-width: 760px) {
-  .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-  .card { grid-column: span 1; }
-  .card.m12 { grid-column: 1 / -1; }
-}
-@media (min-width: 1280px) {
-  .bento { grid-template-columns: repeat(12, minmax(0, 1fr)); }
-  .card.d4 { grid-column: span 4; }
-  .card.d5 { grid-column: span 5; }
-  .card.d7 { grid-column: span 7; }
-  .card.d8 { grid-column: span 8; }
-  .card.d12 { grid-column: 1 / -1; }
-}
+.bento { display: flex; flex-direction: column; gap: 14px; }
 
 /* ---------- Karty ---------- */
 .card { padding: 20px; border-radius: 20px; background: var(--surface); display: flex; flex-direction: column; gap: 16px; min-width: 0; scroll-margin-top: 20px; }
@@ -126,38 +112,6 @@
 .kpi { display: flex; flex-direction: column; }
 .kpi b { font-size: 34px; line-height: 38px; font-weight: 600; letter-spacing: -1.2px; font-variant-numeric: tabular-nums; }
 .kpi span { font-size: 13px; line-height: 18px; color: var(--faint); }
-
-/* ---------- Hero ---------- */
-.card.dark-hero { background: var(--deep); color: #FFFFFF; padding: 0; gap: 0; flex-direction: column; }
-.card.dark-hero :focus-visible { outline-color: #FFFFFF; }
-.hero-block { padding: 24px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.hero-block + .hero-block { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12); }
-.dark-hero .eyebrow { display: flex; align-items: center; gap: 8px; color: var(--mint-text); }
-.dark-hero .eyebrow .ic { width: 16px; height: 16px; }
-.hero-num { font-size: clamp(44px, 12vw, 56px); line-height: 1.04; font-weight: 600; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; margin-top: 4px; }
-.hero-sub { font-size: 15px; line-height: 22px; color: var(--mint-text); }
-.hero-sub b { color: #FFFFFF; font-weight: 600; font-variant-numeric: tabular-nums; }
-.hero-sub.dim { font-size: 13px; line-height: 18px; opacity: 0.85; }
-.trends { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; min-height: 28px; }
-.trend { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px 4px 8px; border-radius: 14px; background: rgba(255, 255, 255, 0.12); font-size: 13px; line-height: 16px; color: #FFFFFF; font-variant-numeric: tabular-nums; }
-.trend .ic { width: 14px; height: 14px; stroke-width: 2; }
-.trend b { font-weight: 600; }
-.trend small { font-size: 13px; color: var(--mint-text); }
-.trend.down { color: #F0C07A; }
-.trend.up .ic { color: var(--mint-text); }
-.dark-hero .spark { width: 100%; height: 56px; margin-top: auto; padding-top: 12px; box-sizing: content-box; }
-.dark-hero .spark .ln { stroke: var(--mint-text); }
-.dark-hero .spark .g0 { stop-color: var(--mint-text); stop-opacity: 0.35; }
-.dark-hero .spark .g1 { stop-color: var(--mint-text); stop-opacity: 0; }
-.conv-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.dark-hero .ring { --rtrack: rgba(255, 255, 255, 0.14); }
-.dark-hero .ring .ring-c b { color: #FFFFFF; }
-
-@media (min-width: 1024px) {
-  .card.dark-hero { flex-direction: row; }
-  .hero-block { flex: 1; padding: 28px; }
-  .hero-block + .hero-block { box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.12); }
-}
 
 /* ---------- Grafy ---------- */
 .chart { display: flex; flex-direction: column; gap: 8px; }
@@ -218,7 +172,6 @@
 .rtrack { stroke: var(--rtrack); }
 .rfill { stroke: var(--c-a); }
 .rfill.warn { stroke: var(--amber); }
-.rfill.mint { stroke: var(--mint-text); }
 .rtick { stroke: var(--ink); }
 .seg.dogs { stroke: var(--pet-a); }
 .seg.cats { stroke: var(--cat); }
@@ -310,10 +263,6 @@
 /* Jemné objevení; pro reduced motion žádné */
 @media (prefers-reduced-motion: no-preference) {
   .card { animation: rise 0.45s ease both; }
-  .bento > :nth-child(2) { animation-delay: 0.04s; }
-  .bento > :nth-child(3) { animation-delay: 0.08s; }
-  .bento > :nth-child(4) { animation-delay: 0.12s; }
-  .bento > :nth-child(n+5) { animation-delay: 0.16s; }
   @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 }
 @media (max-width: 420px) {
@@ -322,10 +271,6 @@
   .shares { gap: 8px; }
 }
 
-.convbar { margin-top: auto; padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
-.cbar { height: 10px; border-radius: 5px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
-.cbar .pay { display: block; height: 100%; border-radius: 5px; background: var(--mint-text); }
-.convbar .hero-sub.dim { opacity: 1; color: var(--mint-text); }
 .mini.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .legend li { white-space: nowrap; }
 
@@ -352,7 +297,6 @@ html:not(.unframed) body { display: none; }
 .svc h3 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
 
 /* ---------- Správnost dat (#1076): jen existující tokeny ---------- */
-@media (min-width: 1280px) { .card.d6 { grid-column: span 6; } }
 .igbig { display: flex; align-items: baseline; gap: 6px; }
 .igbig b { font-size: 44px; line-height: 48px; font-weight: 600; letter-spacing: -1.4px; font-variant-numeric: tabular-nums; }
 .igbig small { font-size: 15px; line-height: 20px; color: var(--muted); }
@@ -370,7 +314,7 @@ html:not(.unframed) body { display: none; }
 .irow.warn .ival { color: var(--amber-ink); }
 .sdot.info { background: transparent; box-shadow: inset 0 0 0 2px var(--quiet); }
 .irow .how { flex: 1 0 100%; margin: 0 0 6px 22px; }
-.irow .how summary { cursor: pointer; display: inline-block; min-height: 32px; line-height: 32px; font-size: 13px; font-weight: 600; color: var(--accent-ink); }
+.irow .how summary { cursor: pointer; display: inline-block; min-height: 44px; line-height: 44px; font-size: 13px; font-weight: 600; color: var(--accent-ink); }
 .irow .how summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .irow .how dl { margin: 4px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--on-card); }
 .irow .how dt { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--faint); }
@@ -378,11 +322,6 @@ html:not(.unframed) body { display: none; }
 .irow .how dd:last-child { margin-bottom: 0; }
 
 /* Rozšíření přehledu (#1076): nabídka ve skupinách, Od včera, hlášení, tabulky, cesta uživatele, připravenost. Barvy jen z existujících tokenů (světlý i tmavý režim). */
-.mini.since { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-.mini.since dd { font-size: 28px; line-height: 34px; }
-.mini .sdet { display: block; margin-top: 2px; font-size: 13px; line-height: 18px; color: var(--muted); }
-.since-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.since-top .sub { flex: 1 1 220px; font-size: 15px; line-height: 22px; color: var(--ink); }
 .reps { display: flex; flex-direction: column; }
 .rep { padding: 12px 0; display: flex; flex-direction: column; gap: 6px; }
 .rep + .rep { box-shadow: inset 0 1px 0 var(--line); }
@@ -410,7 +349,7 @@ html:not(.unframed) body { display: none; }
 .funnel li.info .fill { opacity: 0.4; }
 .funnel li.worst small { color: var(--amber-ink); font-weight: 600; }
 .funnel li.worst .fill { background: var(--amber); opacity: 1; }
-.defs summary { cursor: pointer; display: inline-block; min-height: 32px; line-height: 32px; font-size: 13px; font-weight: 600; color: var(--accent-ink); }
+.defs summary { cursor: pointer; display: inline-block; min-height: 44px; line-height: 44px; font-size: 13px; font-weight: 600; color: var(--accent-ink); }
 .defs summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .defs dl { margin: 4px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--on-card); }
 .defs dt { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--faint); }

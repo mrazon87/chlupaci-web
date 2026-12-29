@@ -2,7 +2,7 @@
    Stránka je veřejná a sama nic neobsahuje. Data chrání server: Edge Function admin-stats pustí jen přihlášení Supabase Auth s ověřeným druhým faktorem (aal2)
    a s id uživatele na seznamu ADMIN_USER_IDS. Tady se jen mluví s /auth/v1 přes fetch (heslo → TOTP → access_token). Anon klíč je veřejný (je i v aplikaci).
    Tokeny jen v paměti tohoto skriptu (žádné localStorage ani sessionStorage): obnovení stránky, Odhlásit a 15 minut nečinnosti je zahodí.
-   ?demo=1 vykreslí ukázková data bez volání serveru (&empty=1 stav „nic k řešení“, &brake=1 nastavená nouzová brzda). CSP nepovoluje inline style, proto se rozměry nastavují přes CSSOM (el.style.x), ne přes atribut style. */
+   ?demo=1 vykreslí ukázková data bez volání serveru (&stav=pred|bezi|slabe|chyba|stara stav předpovědi a služeb, &empty=1 stav „nic k řešení“, &brake=1 nastavená nouzová brzda). CSP nepovoluje inline style, proto se rozměry nastavují přes CSSOM (el.style.x), ne přes atribut style. */
 (function () {
   'use strict';
 
@@ -30,6 +30,42 @@
   var nf1 = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 1 });
   var nf2 = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 2 });
   var gid = 0;
+
+  /* ---------- Předpověď a adresy: čisté funkce (bez DOM) ---------- */
+
+  /* Uzavřený měsíc předpovědi, o kterém se hodnotí (poslední), nebo null. */
+  function closedMonth(f) {
+    if (!f || f.last_closed === null || f.last_closed === undefined || !Array.isArray(f.months)) return null;
+    return f.months.filter(function (m) { return m.n === f.last_closed; })[0] || null;
+  }
+  /* Skutečnost proti pásmu. Porovnávají se čísla zaokrouhlená tak, jak jsou vidět (digits desetinných míst). */
+  function rate(v, low, mid, high, digits) {
+    var k = Math.pow(10, digits || 0), r = function (x) { return Math.round(x * k) / k; };
+    if (r(v) < r(low)) return { key: 'below', cls: 'bad', text: 'Pod předpovědí' };
+    if (r(v) < r(mid)) return { key: 'low', cls: 'w', text: 'Pod středním odhadem' };
+    if (r(v) <= r(high)) return { key: 'ok', cls: 'ok', text: 'Podle předpovědi' };
+    return { key: 'above', cls: 'ok', text: 'Nad předpovědí' };
+  }
+  /* Celkový verdikt: platící na konci posledního uzavřeného měsíce. */
+  function payingVerdict(f) {
+    var off = function (key, text) { return { key: key, cls: 'off', text: text }; };
+    if (f.phase === 'before') return off('before', 'Čeká na vydání');
+    var m = closedMonth(f);
+    if (!m) return f.last_closed === null ? off('first', 'První měsíc běží') : off('nodata', 'Chybí data');
+    if (Math.round(m.high.paying) === 0) return off('nopay', 'Platící čekáme až od druhého měsíce');
+    if (m.actual.paying === null || m.actual.paying === undefined) return off('nodata', 'Chybí data');
+    return rate(m.actual.paying, m.low.paying, m.mid.paying, m.high.paying, 0);
+  }
+
+  /* Staré adresy (i hodnoty `page` ze serveru, který posílá dál staré názvy) → nová stránka a sekce, která se rozbalí. */
+  var ROUTES = {
+    'prehled': ['prehled', null], 'uzivatele': ['uzivatele', null], 'penize': ['penize', null], 'provoz': ['provoz', null],
+    'k-reseni': ['prehled', 's-resit'], 'kvalita': ['provoz', 's-selhani'], 'data': ['provoz', 's-spravnost'],
+    'hlaseni': ['uzivatele', 's-hlaseni'], 'vydani': ['provoz', 's-vydani'], 'brzda': ['provoz', 's-brzda']
+  };
+  function route(name) {
+    return Object.prototype.hasOwnProperty.call(ROUTES, name) ? { page: ROUTES[name][0], section: ROUTES[name][1] } : null;
+  }
 
   /* ---------- Pomocné funkce ---------- */
 
@@ -116,16 +152,7 @@
       return h('div', null, [h('dt', null, r[0]), h('dd', null, [r[1], r[2] ? h('small', null, ' ' + r[2]) : null])]);
     }));
   }
-  function trend(d, days, fmt, label) {
-    if (d === null) return null;
-    var cls = d > 0 ? 'up' : d < 0 ? 'down' : 'flat';
-    var text = (d > 0 ? '+' : d < 0 ? '−' : '±') + fmt(Math.abs(d));
-    var el = h('span', 'trend ' + cls, [icon(d > 0 ? 'up' : d < 0 ? 'down' : 'minus'), h('b', null, text), h('small', null, ' za ' + days + ' dní')]);
-    el.setAttribute('aria-label', label + ': ' + text + ' za ' + days + ' dní');
-    return el;
-  }
-
-  /* Malý čárový graf bez os (hero, kapacita). */
+  /* Malý čárový graf bez os (kapacita). */
   function sparkline(list, cls, label) {
     if (list.length < 2) return null;
     var W = 200, H = 48, id = 'g' + (++gid);
@@ -270,55 +297,6 @@
 
   /* ---------- Karty ---------- */
 
-  /* Pruh po konci zkoušky: platí teď / zbytek (jen ke čtení). */
-  function convBar(t) {
-    if (!t.ended) return null;
-    var pay = h('i', 'pay'), box = h('div', 'convbar', [h('div', 'cbar', pay), h('p', 'hero-sub dim', ['Platí teď ', h('b', null, int(t.paying_now)), ' · jen ke čtení ', h('b', null, int(t.read_only))])]);
-    pay.style.width = (100 * (t.paying_now || 0) / t.ended) + '%';
-    return box;
-  }
-
-  function heroCard(s, series) {
-    var u = s.users || {}, t = s.trial || {}, r = s.revenue || {};
-    var users = pts(series, 'users'), mrr = pts(series, 'mrr_czk');
-
-    var mrr30 = change(mrr, 30);
-    if (mrr30 === null && num(r.mrr_prev_czk) !== null && num(r.mrr_czk) !== null) mrr30 = r.mrr_czk - r.mrr_prev_czk;
-    var mrr30days = mrr30 !== null && change(mrr, 30) === null ? Math.max(1, Math.round((new Date(s.generated_at) - new Date(r.mrr_prev_day + 'T00:00:00')) / DAY)) : 30;
-
-    var convText = num(t.conversion_pct) === null ? '–' : nf1.format(t.conversion_pct) + ' %';
-
-    function block(cls, ic, eyebrow, big, small, extra) {
-      return h('div', 'hero-block ' + cls, [
-        h('p', 'eyebrow', [icon(ic), eyebrow]),
-        h('p', 'hero-num', big),
-        h('p', 'hero-sub', small)
-      ].concat(extra));
-    }
-    var trendsU = h('div', 'trends', [trend(change(users, 7), 7, int, 'Noví uživatelé'), trend(change(users, 30), 30, int, 'Noví uživatelé')]);
-    var trendsM = h('div', 'trends', [trend(change(mrr, 7), 7, kc, 'Výnos'), trend(mrr30, mrr30days, kc, 'Výnos')]);
-
-    var conv = h('div', 'hero-block conv', [
-      h('p', 'eyebrow', [icon('funnel'), 'Konverze ze zkoušky']),
-      h('div', 'conv-row', [
-        h('p', 'hero-num', convText),
-        num(t.conversion_pct) === null ? null : ring(t.conversion_pct, { center: Math.round(t.conversion_pct) + ' %', small: true, cls: 'mint', label: 'Konverze ze zkušební doby ' + convText })
-      ]),
-      h('p', 'hero-sub', num(t.conversion_pct) === null ? 'Zatím nikomu neskončila zkušební doba.' : ['přešlo na Premium z ', h('b', null, int(t.ended)), ' uživatelů po konci zkoušky']),
-      convBar(t)
-    ]);
-
-    return h('section', 'card dark-hero d12 m12', [
-      block('users', 'users', 'Uživatelé celkem', int(u.total),
-        ['aktivních za 7 dní: ', h('b', null, int(u.active_7d)), ' (' + pctText(u.active_7d, u.total) + ')'],
-        [trendsU, sparkline(users.slice(-90), 'mint', 'Registrovaní uživatelé')]),
-      block('mrr', 'money', 'MRR (odhad)', kc(r.mrr_czk),
-        ['platících ', h('b', null, int(r.paying)), ' · ve zkušební době ' + int(r.trial)],
-        [trendsM, sparkline(mrr.slice(-90), 'mint', 'Měsíční výnos')]),
-      conv
-    ]);
-  }
-
   function growthCard(s, series) {
     var u = s.users || {};
     var host = h('div', 'chart-host');
@@ -344,7 +322,7 @@
       buttons.push(b);
       seg.appendChild(b);
     });
-    var c = card({ id: 'sec-uzivatele', cls: 'd8 m12', icon: 'users', title: 'Růst uživatelů', extra: seg }, [
+    var c = card({ id: 'sec-uzivatele', icon: 'users', title: 'Růst uživatelů', extra: seg }, [
       h('div', 'legend', [h('span', null, [h('i', 'sw a'), 'Registrovaní']), h('span', null, [h('i', 'sw b'), 'Aktivní za 7 dní'])]),
       host,
       mini([
@@ -373,7 +351,7 @@
       ])
     ];
     body.push(note('Archivovaní mazlíčci: ' + int(p.archived) + '. Do grafu se nepočítají.'));
-    return card({ cls: 'd4 m6', icon: 'paw', title: 'Psi a kočky' }, body);
+    return card({ icon: 'paw', title: 'Psi a kočky' }, body);
   }
 
   function revenueCard(s, series) {
@@ -410,7 +388,7 @@
     }
     var prods = (r.by_product || []).filter(function (p) { return !(p.plan === 'family' && !p.active && !p.trial); });
     var maxP = Math.max.apply(null, prods.map(function (p) { return p.monthly_czk || 0; }).concat([1]));
-    return card({ id: 'sec-vynos', cls: 'd5 m6', icon: 'money', title: 'Výnos', note: 'odhad' }, [
+    return card({ id: 'sec-vynos', icon: 'money', title: 'Výnos', note: 'odhad' }, [
       h('div', 'kpi', [h('b', null, kc(r.arr_czk)), h('span', null, 'ročně · ' + kc(r.mrr_czk) + ' měsíčně')]),
       chart,
       mini([['Platící', int(r.paying)], ['Zkušební doba', int(r.trial)], ['Neobnoví se', int(r.not_renewing)]]),
@@ -423,7 +401,7 @@
 
   function trialCard(s) {
     var u = s.users || {}, t = s.trial;
-    if (!t) return card({ id: 'sec-zkouska', cls: 'd7 m12', icon: 'funnel', title: 'Zkušební doba' }, [empty('Statistika zkušební doby zatím v datech není.', 'funnel')]);
+    if (!t) return card({ id: 'sec-zkouska', icon: 'funnel', title: 'Zkušební doba' }, [empty('Statistika zkušební doby zatím v datech není.', 'funnel')]);
     var total = u.total || 0;
     var stages = [['Registrovaní', total], ['Ve zkoušce', t.in_trial], ['Zkouška skončila', t.ended], ['Zaplatili', t.converted], ['Platí teď', t.paying_now]];
     var funnel = h('ol', 'funnel', stages.map(function (st, i) {
@@ -444,7 +422,7 @@
         h('small', null, c.in_trial ? int(c.in_trial) + ' ve zkoušce' : pctText(c.converted, sg))
       ]);
     })) : empty('Kohorty se objeví po prvních registracích.', 'calendar');
-    return card({ id: 'sec-zkouska', cls: 'd7 m12', icon: 'funnel', title: 'Zkušební doba a konverze', note: int(t.trial_days || 30) + ' dní zdarma' }, [
+    return card({ id: 'sec-zkouska', icon: 'funnel', title: 'Zkušební doba a konverze', note: int(t.trial_days || 30) + ' dní zdarma' }, [
       funnel,
       mini([['Zaplatili během zkoušky', int(t.in_trial_paying)], ['Po zkoušce jen ke čtení', int(t.read_only), pctText(t.read_only, t.ended)], ['Končí do 3 dní', int(t.ending_3d)]]),
       h('h3', null, 'Týdenní kohorty registrací'),
@@ -471,7 +449,7 @@
   function devicesCard(s) {
     var d = s.devices, id = 'sec-zarizeni';
     if (!d || !d.total) {
-      return card({ id: id, cls: 'd12 m12', icon: 'phone', title: 'Zařízení' }, [
+      return card({ id: id, icon: 'phone', title: 'Zařízení' }, [
         empty('Zatím žádná data. Aplikace hlásí anonymní záznam instalace jednou denně, přehled se naplní s prvním buildem, který to umí.', 'phone'),
         note('Android aplikace zatím není.')
       ]);
@@ -567,7 +545,7 @@
       buttons.push(b);
       seg.appendChild(b);
     });
-    var c = card({ id: id, cls: 'd12 m12', icon: 'phone', title: 'Zařízení', extra: seg }, [
+    var c = card({ id: id, icon: 'phone', title: 'Zařízení', extra: seg }, [
       note('Instalací celkem ' + int(d.total) + ', za posledních 30 dní se hlásilo ' + int(d.active_30d) + '.'),
       host,
       note('Anonymní instalace, bez vazby na uživatele; aplikace se hlásí jednou denně a jen s zapnutými anonymními statistikami. Skupiny pod 3 instalace jsou sloučené do „Ostatní“.')
@@ -592,7 +570,7 @@
       ]);
     }
     var buckets = st.buckets || [], maxB = Math.max.apply(null, buckets.map(function (b) { return b.bytes || 0; }).concat([1]));
-    return card({ id: 'sec-kapacita', cls: 'd12 m12', icon: 'db', title: 'Kapacita', note: 'značka = 80 % limitu' }, [
+    return card({ id: 'sec-kapacita', icon: 'db', title: 'Kapacita', note: 'značka = 80 % limitu' }, [
       h('div', 'caps', [part('Databáze', db, 'db_bytes'), part('Úložiště souborů', st, 'storage_bytes'),
         h('div', 'cap-files', [h('h3', null, 'Soubory podle složek'), buckets.length ? hbars(buckets.map(function (b) { return [b.bucket + ' · ' + int(b.files) + ' souborů', b.bytes || 0, bytes(b.bytes)]; }), maxB) : note('Úložiště je zatím prázdné.')])]),
       note('Limity tarifu Free: databáze 500 MB, úložiště 1 GB. Přenos dat (egress) tu zatím není, je jen v administraci Supabase.')
@@ -600,7 +578,8 @@
   }
 
   function externalCard(ext) {
-    ext = ext || {};
+    var head = { id: 'sec-externi', icon: 'chart', title: 'Externí služby', note: 'limity a stav z jiných služeb' };
+    if (!ext) return card(head, [partFallback(ext)]);
     var CHIP = { unconfigured: 'Nenastaveno', unavailable: 'Nedostupné' };
     function fmt(v, suffix) { return v === null || v === undefined || !isFinite(v) ? '–' : nf1.format(v) + (suffix || ''); }
     function svc(name, d, rows, hint) {
@@ -611,18 +590,14 @@
         hint ? note(hint) : null
       ]);
     }
-    function usageRows(u) { u = u || {}; return [['Volání', fmt(u.call_count, ' %')], ['Procesor', fmt(u.total_cputime, ' %')], ['Čas', fmt(u.total_time, ' %')]]; }
-    var apple = ext.apple, rc = ext.revenuecat, sb = ext.supabase, fb = ext.facebook;
-    return card({ id: 'sec-externi', cls: 'd12 m12', icon: 'chart', title: 'Externí služby', note: 'limity a stav z jiných služeb' }, [
+    var apple = ext.apple, rc = ext.revenuecat, sb = ext.supabase;
+    return card(head, [
       h('div', 'ext', [
-        svc('Facebook (Meta)' + (fb && fb.name ? ' · ' + fb.name : ''), fb, function (d) { return usageRows(d.usage); }, 'Využití limitu aplikace; jen přihlášení, proto blízko nuly. Required actions a App Review jsou jen v konzoli Meta.'),
         svc('App Store Connect', apple, function (d) { return [['Stažení, 7 dní', int(d.downloads)], ['Jednotky, 7 dní', int(d.units)]]; }, 'Data o 1–2 dny zpožděná, malé počty Apple skrývá.' + (apple && apple.missing ? ' Dny bez dat: ' + apple.missing + '.' : '')),
         svc('RevenueCat', rc, function (d) {
           return (d.metrics || []).map(function (m) { return [m.name, fmt(m.value), m.unit]; });
         }),
-        svc('Supabase', sb, function (d) { return [['REST', int(d.rest)], ['Auth', int(d.auth)], ['Úložiště', int(d.storage)], ['Realtime', int(d.realtime)]]; }, 'Počty požadavků za 7 dní. Přenos (egress) je jen v administraci Supabase.'),
-        svc('Google Cloud', ext.google, function () { return []; }, 'Zatím nepřipojeno (kvóta Places, přihlášení Google).'),
-        svc('TelemetryDeck', ext.telemetrydeck, function () { return []; }, 'Zatím nepřipojeno (počty událostí v aplikaci).')
+        svc('Supabase', sb, function (d) { return [['REST', int(d.rest)], ['Auth', int(d.auth)], ['Úložiště', int(d.storage)], ['Realtime', int(d.realtime)]]; }, 'Počty požadavků za 7 dní. Přenos (egress) je jen v administraci Supabase.')
       ])
     ]);
   }
@@ -632,7 +607,7 @@
     var list = top.map(function (b) { return [b.breed, b.count]; });
     if (p.breeds_other) list.push(['Ostatní (méně než 3 stejného plemene)', p.breeds_other]);
     var max = Math.max.apply(null, list.map(function (b) { return b[1]; }).concat([1]));
-    return card({ cls: 'd5 m6', icon: 'paw', title: 'Nejčastější plemena', note: 'jen agregáty' }, [
+    return card({ icon: 'paw', title: 'Nejčastější plemena', note: 'jen agregáty' }, [
       list.length ? hbars(list, max) : empty('Zatím žádné plemeno se třemi a víc mazlíčky.', 'paw'),
       note('Neuvedené plemeno: ' + int(p.breed_unknown) + '. Plemena s méně než 3 mazlíčky se slučují, aby nešlo nikoho poznat.')
     ]);
@@ -648,7 +623,7 @@
         h('small', null, int(v || 0) + ' z ' + int(total))
       ]);
     }
-    return card({ id: 'sec-data', cls: 'd5 m6', icon: 'heart', title: 'Domácnosti a mazlíčci' }, [
+    return card({ id: 'sec-data', icon: 'heart', title: 'Domácnosti a mazlíčci' }, [
       mini([
         ['Domácnosti', int(hh.total)],
         ['Členů na domácnost', num(hh.avg_members) === null ? '–' : nf2.format(hh.avg_members)],
@@ -664,7 +639,7 @@
     var labels = { medications: 'Léky', preventions: 'Prevence', weights: 'Váhy', expenses: 'Výdaje', health_issues: 'Potíže', documents: 'Dokumenty', diary_notes: 'Deník', vaccinations: 'Očkování' };
     var list = Object.keys(labels).map(function (k) { return [labels[k], num(rec[k]) || 0]; }).sort(function (a, b) { return b[1] - a[1]; });
     var sum = list.reduce(function (a, b) { return a + b[1]; }, 0);
-    return card({ cls: 'd7 m6', icon: 'list', title: 'Záznamy v aplikaci', note: int(sum) + ' celkem' }, [
+    return card({ icon: 'list', title: 'Záznamy v aplikaci', note: int(sum) + ' celkem' }, [
       sum ? hbars(list, list[0][1]) : empty('Zatím nikdo nezapsal žádný záznam.', 'list')
     ]);
   }
@@ -691,7 +666,7 @@
     var worst = 0;
     rows.forEach(function (r) { worst = Math.max(worst, rank[r.querySelector('.sdot').className.split(' ')[1]]); });
     var verdict = worst === 2 ? ['bad', 'Chyba'] : worst === 1 ? ['warn', 'Pozor'] : ['ok', 'Vše v pořádku'];
-    return card({ id: 'sec-stav', cls: 'd7 m6', icon: 'pulse', title: 'Stav systému', extra: h('span', 'verdict ' + verdict[0], verdict[1]) }, [
+    return card({ id: 'sec-stav', icon: 'pulse', title: 'Stav systému', extra: h('span', 'verdict ' + verdict[0], verdict[1]) }, [
       h('ul', 'states', rows),
       note('Čas serveru: ' + dateTime(st.server_time) + '. Build v TestFlight a App Store se sem nenačítá.')
     ]);
@@ -700,7 +675,7 @@
   function supportCard() {
     var a = h('a', 'btn-soft', [h('span', null, 'podpora@mojichlupaci.cz'), icon('mail')]);
     a.href = 'mailto:podpora@mojichlupaci.cz';
-    return card({ id: 'sec-podpora', cls: 'd12 m12 slim', icon: 'mail', title: 'Podpora' }, [
+    return card({ id: 'sec-podpora', cls: 'slim', icon: 'mail', title: 'Podpora' }, [
       note('Zprávy chodí na podpůrný e-mail do iCloudu. Čtení přímo tady přibude později.'),
       a
     ]);
@@ -892,8 +867,9 @@
   }
 
   function integrityCards(ig) {
-    if (!ig || !Array.isArray(ig.checks) || !ig.checks.length) {
-      return [card({ id: 'sec-spravnost', cls: 'd12 m12 slim', icon: 'shield', title: 'Správnost dat' }, [
+    if (!ig) return [card({ id: 'sec-spravnost', icon: 'shield', title: 'Správnost dat' }, [partFallback(ig)])];
+    if (!Array.isArray(ig.checks) || !ig.checks.length) {
+      return [card({ id: 'sec-spravnost', cls: 'slim', icon: 'shield', title: 'Správnost dat' }, [
         note('Kontrola správnosti dat ještě není na serveru zapnutá.')
       ])];
     }
@@ -906,7 +882,7 @@
     var btn = h('button', 'btn-dark', [h('span', null, 'Zkontrolovat teď'), h('span', 'nest', icon('refresh'))]);
     btn.type = 'button';
     btn.addEventListener('click', function () { checkNow(btn); });
-    var main = card({ id: 'sec-spravnost', cls: 'd4 m12', icon: 'shield', title: 'Správnost dat' }, [
+    var main = card({ id: 'sec-spravnost', icon: 'shield', title: 'Správnost dat' }, [
       h('p', 'igbig', [h('b', null, String(s.ok)), h('small', null, ' z ' + s.total + ' ' + plural(s.total, 'kontroly', 'kontrol', 'kontrol') + ' v pořádku')]),
       h('span', 'verdict ' + s.level, verdict),
       note(sentence),
@@ -919,7 +895,7 @@
     var cards = [main];
     IG_GROUPS.forEach(function (g) {
       var rows = checks.filter(function (c) { return c.group === g[0]; }).map(function (c) { return igRow(c, since[c.id]); });
-      cards.push(card({ cls: (g[0] === 'vazby' || g[0] === 'pristup' ? 'd6' : 'd4') + ' m6', icon: g[2], title: g[1] }, [h('ul', 'states', rows)]));
+      cards.push(card({ icon: g[2], title: g[1] }, [h('ul', 'states', rows)]));
     });
     return cards;
   }
@@ -932,13 +908,7 @@
   /* ---------- Rozšíření přehledu (#1076): Od včera, Hlášení, Zdraví aplikace, Cesta uživatele, Platby, Bezpečnost, Připravenost ----------
      Server vrací jen počty a anonymní údaje (Edge Function každou část ořízne na povolené klíče); část, která na serveru ještě není, je null a panel to řekne větou.
      Jediná výjimka jsou texty hlášení od lidí (bez vazby na účet): vždy přes textContent. Dva zápisy: Vyřízeno u hlášení a bod seznamu před vydáním (POST s malým tělem). */
-  var NO_DATA = 'Zatím bez dat: část přibude po nasazení migrace 20270108 a funkce admin-stats.';
   var HOURS = 3600000;
-
-  /* Skutečnost proti forecastu: střední scénář, iOS Česko, aktivní předplatné na konci měsíce 1 až 12 po vydání. Zdroj: docs/analyzy/ziskovost-forecast-2026-11-20.html
-     (zmrazeno 20. 11. 2026; hodnoty spočítané z modelu tamtéž: dosah 1,5 %, konverze 3,5 %, 70 % ročních plánů, měsíční předplatitel vydrží 7 měsíců). Datum vydání zatím není:
-     do vyplnění `launch` (RRRR-MM-DD) se ukazuje „před vydáním“. */
-  var FORECAST = { date: '2026-11-20', launch: null, active: [0, 43, 71, 97, 122, 147, 170, 194, 217, 239, 262, 284] };
 
   var CHECKLIST = [
     ['paid_apps', 'Smlouva Paid Apps, banka a daně'], ['dsa', 'Stav obchodníka a adresa (DSA)'], ['prices', 'Ceny 69 a 499 Kč a rodinné produkty z prodeje'],
@@ -981,7 +951,7 @@
     return wrap;
   }
   var DOTS = ['hlaseni', 'zdravi', 'spravnost', 'platby'];
-  var DOT_PAGE = { hlaseni: 'hlaseni', zdravi: 'kvalita', spravnost: 'data', platby: 'penize' };
+  var DOT_PAGE = { hlaseni: 'uzivatele', zdravi: 'provoz', spravnost: 'provoz', platby: 'penize' };
   var dotLevels = {};
   /* Dnešní „tečky“ z existujících dat (červená = chyba, jantarová = pozor) se počítají do odznaku stránky v nabídce, jako jedna položka. */
   function setDot(key, level) {
@@ -1016,8 +986,9 @@
     return worst;
   }
   function healthCard(hl) {
-    var head = { id: 'sec-zdravi', cls: 'd6 m12', icon: 'pulse', title: 'Zdraví aplikace' };
-    if (!hl || !hl.builds.length) {
+    var head = { id: 'sec-zdravi', icon: 'pulse', title: 'Zdraví aplikace' };
+    if (!hl) return card(head, [partFallback(hl)]);
+    if (!hl.builds.length) {
       return card(head, [empty(hl ? 'Za posledních 7 dní se nehlásila žádná aktivní instalace.' : 'Zatím bez dat: přibude s buildem 41.', 'pulse'),
         note('Aplikace pošle jen druh selhání a svou verzi, žádný text, žádný účet; řídí se přepínačem anonymních statistik.')]);
     }
@@ -1035,13 +1006,13 @@
   }
 
   /* ---- Hlášení od lidí ---- */
-  function reportsCard(rp, ctx) {
-    var head = { id: 'sec-hlaseni', cls: 'd6 m12', icon: 'list', title: 'Hlášení od lidí' };
-    if (!rp) return card(head, [note(NO_DATA)]);
+  function reportsCard(rp, ctx, onOpen) {
+    var head = { id: 'sec-hlaseni', icon: 'list', title: 'Hlášení od lidí' };
+    if (!rp) { onOpen(0); return card(head, [partFallback(rp)]); }
     var st = { items: rp.items.slice(), has_more: rp.has_more, open: rp.open, total: rp.total };
     var noteEl = h('span', 'note'), list = h('ul', 'reps'), foot = h('div', 'rep-foot');
     head.extra = noteEl;
-    function dots() { setDot('hlaseni', st.open > 0 ? 'warn' : null); }
+    function dots() { setDot('hlaseni', st.open > 0 ? 'warn' : null); onOpen(st.open); }
     function fail(e) { if (e !== null) { $('dash-error').textContent = (e && e.message) || 'Požadavek se nepodařil.'; $('dash-error').hidden = false; } }
     function item(it) {
       var li = h('li', 'rep' + (it.resolved_at ? ' done' : ''));
@@ -1121,8 +1092,8 @@
 
   /* ---- Cesta nového uživatele ---- */
   function funnelCard(f) {
-    var head = { id: 'sec-cesta', cls: 'd8 m12', icon: 'funnel', title: 'Cesta nového uživatele' };
-    if (!f) return card(head, [note(NO_DATA)]);
+    var head = { id: 'sec-cesta', icon: 'funnel', title: 'Kde noví lidé končí' };
+    if (!f) return card(head, [partFallback(f)]);
     var t = f.total;
     head.note = 'registrace za 30 dní';
     if (!t.signups) return card(head, [empty('Za posledních 30 dní se nikdo nezaregistroval.', 'users')]);
@@ -1145,9 +1116,6 @@
       return h('li', (s.info ? 'info ' : '') + (i === worstI ? 'worst' : ''), [h('span', 'name', s.name), h('b', null, s.shown), h('small', null, pct), h('span', 'track', fill)]);
     }));
     ol.setAttribute('aria-label', 'Cesta uživatele: ' + steps.map(function (s) { return s.name + ' ' + s.shown; }).join(', '));
-    var weeks = f.weeks.length ? [h('h3', null, 'Týdenní kohorty registrací'), table(['Týden', 'Registrace', 'Ověřeno', 'Mazlíček', 'Úkol', 'Návrat 7 dní'], f.weeks.map(function (w) {
-      return ['od ' + dayText(w.week), int(w.signups), int(w.verified), int(w.pet), int(w.done), w.ret_base > 0 ? int(w.returned) + ' z ' + int(w.ret_base) : '–'];
-    }), 'wk')] : [];
     var defs = h('details', 'defs', [h('summary', null, 'Co přesně se počítá'), h('dl', null, [
       h('dt', null, 'Instalace'), h('dd', null, 'První hlášení anonymní instalace v období. Instalaci nejde spojit s účtem, proto je to jen informace a nepočítá se do procent ani do největšího úbytku.'),
       h('dt', null, 'Registrace'), h('dd', null, 'Účty založené za posledních 30 dní. Každý další krok jsou jen ti, kdo prošli všemi předchozími.'),
@@ -1156,13 +1124,22 @@
       h('dt', null, 'První odškrtnutý úkol'), h('dd', null, 'V domácnosti, jejímž je vlastníkem, je po jeho registraci aspoň jedno odškrtnuté krmení nebo podaná dávka léku (vynechaná dávka se nepočítá, smazaný záznam také ne).'),
       h('dt', null, 'Návrat po 7 dnech'), h('dd', null, 'V jeho domácnosti vznikl nový záznam 7. až 14. den po registraci. Počítají se jen účty starší 14 dní, u mladších krok ještě není uzavřený, proto nejsou ani v čitateli, ani ve jmenovateli.')
     ])]);
-    return card(head, [ol, note('Procento je proti předchozímu kroku, největší úbytek je zvýrazněný jantarově. Pozvaní členové: ' + int(t.invited) + ' (vstoupili do cizí domácnosti, od mazlíčka dál se nepočítají).')].concat(weeks, [defs]));
+    return card(head, [ol, note('Procento je proti předchozímu kroku, největší úbytek je zvýrazněný jantarově. Pozvaní členové: ' + int(t.invited) + ' (vstoupili do cizí domácnosti, od mazlíčka dál se nepočítají).'), defs]);
+  }
+
+  function cohortsCard(f) {
+    var head = { icon: 'calendar', title: 'Týdenní skupiny registrací' };
+    if (!f) return card(head, [partFallback(f)]);
+    if (!f.weeks.length) return card(head, [note('Skupiny se objeví po prvních registracích.')]);
+    return card(head, [table(['Týden', 'Registrace', 'Ověřeno', 'Mazlíček', 'Úkol', 'Návrat 7 dní'], f.weeks.map(function (w) {
+      return ['od ' + dayText(w.week), int(w.signups), int(w.verified), int(w.pet), int(w.done), w.ret_base > 0 ? int(w.returned) + ' z ' + int(w.ret_base) : '–'];
+    }), 'wk')]);
   }
 
   /* ---- Platby ---- */
   function paymentsCard(py) {
-    var head = { id: 'sec-platby', cls: 'd4 m12', icon: 'money', title: 'Platby', note: 'stav předplatných' };
-    if (!py) { setDot('platby', null); return card(head, [note(NO_DATA)]); }
+    var head = { id: 'sec-platby', icon: 'money', title: 'Platby', note: 'stav předplatných' };
+    if (!py) { setDot('platby', null); return card(head, [partFallback(py)]); }
     var rows = [], last = py.last_event_at || py.last_update_at;
     var ageMs = last ? Date.now() - new Date(last).getTime() : null;
     /* upozornění na mlčící webhook jen podle produkčních zpráv; sandbox se ukazuje zvlášť a nikdy nevaruje */
@@ -1172,30 +1149,16 @@
       : trow('off', 'Poslední zpráva z RevenueCat (produkce)', 'zatím žádná produkční zpráva', '–'));
     var sb = py.sandbox_last_event_at || py.sandbox_last_update_at;
     rows.push(trow('off', 'Poslední zpráva z RevenueCat (sandbox)', sb ? 'událost ' + (py.sandbox_last_event_at ? ageText(py.sandbox_last_event_at) : '–') + ' · zápis ' + (py.sandbox_last_update_at ? ageText(py.sandbox_last_update_at) : '–') : 'zatím žádná', sb ? '' : '–'));
-    rows.push(trow(py.billing_retry ? 'warn' : 'ok', 'Platba se nedaří', 'obchod to zkouší znovu', int(py.billing_retry)));
     rows.push(trow(py.grace ? 'warn' : 'ok', 'Odklad platby', 'předplatné běží, platba neprošla', int(py.grace)));
-    rows.push(trow(py.refunded_30d + py.revoked_30d ? 'warn' : 'ok', 'Vrácené a odvolané za 30 dní', 'vráceno ' + int(py.refunded_30d) + ' · odvoláno ' + int(py.revoked_30d), int(py.refunded_30d + py.revoked_30d)));
-    rows.push(trow('ok', 'Končí do 7 dní a neobnoví se', null, int(py.ending_7d)));
     rows.push(trow('off', 'Zkušební nákupy (sandbox)', 'jen počet, do výnosu nejdou', int(py.sandbox)));
-    var fm = null;
-    if (FORECAST.launch) {
-      var l = new Date(FORECAST.launch + 'T00:00:00'), n = new Date();
-      fm = Math.min(12, Math.max(1, (n.getFullYear() - l.getFullYear()) * 12 + n.getMonth() - l.getMonth() + 1));
-    }
-    if (fm === null) rows.push(trow('off', 'Skutečnost proti forecastu', 'platících ' + int(py.paying) + ' · forecast střed od vydání', 'před vydáním'));
-    else {
-      var fc = FORECAST.active[fm - 1];
-      rows.push(trow('off', 'Skutečnost proti forecastu', 'platících ' + int(py.paying) + ' · forecast střed ' + fc + ' (měsíc ' + fm + ')', fc > 0 ? signed(Math.round(100 * (py.paying / fc - 1)), int) + ' %' : '–'));
-    }
     setDot('platby', py.billing_retry || stale ? 'warn' : null);
-    return card(head, [h('ul', 'states', rows),
-      note('Počty z RevenueCat (jen produkční, sandbox zvlášť); forecast: střed z ziskovost-forecast-2026-11-20.html.')]);
+    return card(head, [h('ul', 'states', rows), note('Počty z RevenueCat (jen produkční, sandbox zvlášť).')]);
   }
 
   /* ---- Bezpečnost ---- */
   function securityCard(sc) {
-    var head = { id: 'sec-bezpecnost', cls: 'd4 m12', icon: 'shield', title: 'Bezpečnost', note: 'aktuální stav' };
-    if (!sc) return card(head, [note(NO_DATA)]);
+    var head = { id: 'sec-bezpecnost', icon: 'shield', title: 'Bezpečnost', note: 'aktuální stav' };
+    if (!sc) return card(head, [partFallback(sc)]);
     var rows = [];
     rows.push(trow(sc.invite_exhausted ? 'warn' : 'ok', 'Vyčerpané pokusy o kód pozvánky', 'poslední hodina, 10 pokusů na uživatele', int(sc.invite_exhausted)));
     rows.push(trow(sc.card_miss >= 10 ? 'warn' : 'ok', 'Neplatné otevření sdílené karty', 'aktuální okno 10 minut', int(sc.card_miss)));
@@ -1208,8 +1171,8 @@
 
   /* ---- Připravenost k vydání ---- */
   function readinessCard(rd, data, ctx) {
-    var head = { id: 'sec-pripravenost', cls: 'd8 m12', icon: 'calendar', title: 'Připravenost k vydání' };
-    if (!rd) return card(head, [note(NO_DATA)]);
+    var head = { id: 'sec-pripravenost', icon: 'calendar', title: 'Připravenost k vydání' };
+    if (!rd) return card(head, [partFallback(rd)]);
     var ig = data.integrity && Array.isArray(data.integrity.checks) && data.integrity.checks.length ? igSummary(data.integrity.checks) : null;
     var m = rd.migration, measured = [];
     measured.push(m.ok === null ? trow('off', 'Migrace na serveru jsou aktuální', 'verzi nelze přečíst', '–')
@@ -1254,84 +1217,354 @@
     ]);
   }
 
-  /* ---- Od včera: stav jednou větou a pět čísel ---- */
-  function semaphore(data) {
-    var items = [], s = data.stats || {}, ig = data.integrity && Array.isArray(data.integrity.checks) && data.integrity.checks.length ? igSummary(data.integrity.checks) : null;
-    if (ig && ig.bad) items.push({ level: 'bad', text: 'Správnost dat: ' + ig.bad + ' ' + plural(ig.bad, 'chyba', 'chyby', 'chyb') });
-    var cronBad = (data.readiness && data.readiness.cron && data.readiness.cron.failed > 0) || ((s.state && s.state.cron) || []).some(function (j) { return j.status === 'failed'; });
-    if (cronBad) items.push({ level: 'bad', text: 'Selhala noční úloha' });
-    var hw = healthWorst(data.health);
-    if (hw.level !== 'ok') items.push({ level: hw.level, text: hw.text });
-    var open = data.reports ? data.reports.open : data.since ? data.since.reports_open : 0;
-    if (open > 0) items.push({ level: 'warn', text: open + ' ' + plural(open, 'nevyřízené hlášení', 'nevyřízená hlášení', 'nevyřízených hlášení') });
-    if (data.payments && data.payments.billing_retry > 0) items.push({ level: 'warn', text: 'Platba se nedaří (' + data.payments.billing_retry + ')' });
-    return items;
+  /* ---------- Předpověď a skutečnost (část odpovědi `forecast`) ---------- */
+
+  var MONTHS = ['Leden', 'Únor', 'Březen', 'Duben', 'Květen', 'Červen', 'Červenec', 'Srpen', 'Září', 'Říjen', 'Listopad', 'Prosinec'];
+  var MONTHS_IN = ['lednu', 'únoru', 'březnu', 'dubnu', 'květnu', 'červnu', 'červenci', 'srpnu', 'září', 'říjnu', 'listopadu', 'prosinci'];
+  var MONTHS_SHORT = ['led', 'úno', 'bře', 'dub', 'kvě', 'čvn', 'čvc', 'srp', 'zář', 'říj', 'lis', 'pro'];
+  var SCENARIOS = [['low', 'Opatrný'], ['mid', 'Střední'], ['high', 'Optimistický']];
+
+  function monthDate(m) { return new Date((m.to || m.from) + 'T00:00:00'); }
+  function pill(cls, text) { return h('span', 'st ' + cls, text); }
+  function has(v) { return num(v) !== null; }
+  function households(n) {
+    return n === 0 ? 'neplatila žádná domácnost' : n === 1 ? 'platila 1 domácnost' : n >= 2 && n <= 4 ? 'platily ' + int(n) + ' domácnosti' : 'platilo ' + int(n) + ' domácností';
+  }
+  function noDownloads(f) {
+    return f.downloads_status === 'unconfigured' ? 'chybí klíč k App Store Connect' : f.downloads_status === 'unavailable' ? 'App Store teď neodpovídá' : 'Apple report za měsíc ještě nevydal';
+  }
+  function big(text) { return h('p', 'big', text); }
+  function pageLink(href, text) { var a = h('a', null, text); a.href = href; return a; }
+
+  /* Karta na Přehledu: jedna věta, jestli se jede podle předpovědi. */
+  function verdictCard(f) {
+    var head = { cls: 'sum', icon: 'chart', title: 'Jedeme podle předpovědi?' };
+    if (!f) return card(head, [partFallback(f)]);
+    var v = payingVerdict(f), m = closedMonth(f), body;
+    head.extra = pill(v.cls, v.text);
+    if (v.key === 'before') {
+      var t = (f.totals || {}).mid;
+      body = [big('Aplikace ještě není v App Store'),
+        note('Porovnání začne po vydání.' + (t ? ' Za první rok čekáme ' + int(t.downloads) + ' stažení a na jeho konci ' + int(t.paying_end) + ' platících domácností (střední odhad).' : ''))];
+    } else if (v.key === 'first') {
+      var first = f.months[0];
+      body = [big('První měsíc po vydání běží'), note('Porovnání se ukáže po jeho uzavření' + (first && first.to ? ' (po ' + dayText(first.to) + ')' : '') + '.')];
+    } else if (v.key === 'nopay') {
+      body = [big('Platící čekáme až od druhého měsíce'), h('p', 'sub', ['Zatím se hodnotí jen stažení. ', pageLink('#penize', 'Zobrazit předpověď')])];
+    } else if (v.key === 'nodata') {
+      body = [big('Chybí data'), h('p', 'sub', ['Počet platících za poslední uzavřený měsíc zatím nemáme. ', pageLink('#penize', 'Zobrazit předpověď')])];
+    } else {
+      var when = 'V ' + MONTHS_IN[monthDate(m).getMonth()], actual = Math.round(m.actual.paying), expected = Math.round(m.mid.paying);
+      var yes = v.key === 'low' ? 'Skoro.' : v.key === 'below' ? 'Ne.' : 'Ano.';
+      var more = [];
+      if (v.key === 'below') {
+        more.push('Je to méně než nejopatrnější odhad (' + int(Math.round(m.low.paying)) + '). ');
+        if (has(m.actual.downloads) && m.actual.downloads < m.low.downloads) more.push('Lidé aplikaci málo stahují: ' + int(m.actual.downloads) + ' proti ' + int(Math.round(m.mid.downloads)) + '. ');
+      } else {
+        more.push('Stažení ' + (has(m.actual.downloads) ? int(m.actual.downloads) : 'zatím nemáme') + ' (čekali jsme ' + int(Math.round(m.mid.downloads)) + '), měsíční výnos ' +
+          (has(m.actual.mrr) ? kc(m.actual.mrr) : 'zatím nemáme') + ' (čekali jsme ' + kc(m.mid.mrr) + '). ');
+      }
+      body = [big(yes + ' ' + when + ' ' + households(actual) + ', čekali jsme ' + int(expected) + '.'), h('p', 'sub', more.concat([pageLink('#penize', 'Zobrazit předpověď')]))];
+    }
+    return card(head, body);
   }
 
-  function sinceCard(data) {
-    var sn = data.since, items = semaphore(data), top = items[0];
-    var verdictText = !items.length ? 'Vše v pořádku' : items.length + ' ' + plural(items.length, 'věc', 'věci', 'věcí') + ' k pozornosti';
-    var verdictLevel = !items.length ? 'ok' : top.level;
-    var ig = data.integrity && Array.isArray(data.integrity.checks) && data.integrity.checks.length ? igSummary(data.integrity.checks) : null;
-    var nums = [], u = (data.stats || {}).users || {};
-    if (sn) {
-      var diff = sn.new_users_24h - sn.new_users_avg7;
-      nums.push(['Noví uživatelé, 24 h', int(sn.new_users_24h), signed(Math.round(diff * 10) / 10, nf1.format.bind(nf1)) + ' proti průměru 7 dní']);
-      nums.push(['Aktivní dnes', int(sn.active_today), pctText(sn.active_today, sn.users_total) + ' ze všech']);
-      nums.push([sn.subs ? 'Předplatná, změna od ' + dayShort(sn.subs.base_day) : 'Předplatná, změna za den', sn.subs ? signed(sn.subs.paying_delta) : '–', sn.subs ? 'MRR ' + signed(sn.subs.mrr_delta_czk, kc) : 'bez denního snímku']);
-      nums.push(['Hlášení od lidí', int(sn.reports_open), 'nevyřízených z ' + int(sn.reports_total)]);
-    } else {
-      nums.push(['Noví uživatelé, 24 h', '–', 'část přibude po nasazení']);
-      nums.push(['Aktivní dnes', '–', '']);
-      nums.push(['Předplatná, změna za den', '–', '']);
-      nums.push(['Hlášení od lidí', data.reports ? int(data.reports.open) : '–', data.reports ? 'nevyřízených z ' + int(data.reports.total) : '']);
-    }
-    nums.push(['Kontroly dat', ig ? String(ig.ok) : '–', ig ? 'z ' + ig.total + (ig.bad || ig.warn ? ' · ' + (ig.bad + ig.warn) + ' selhává' : ' · vše v pořádku') : 'kontrola není zapnutá']);
-    var dl = h('dl', 'mini since', nums.map(function (n) { return h('div', null, [h('dt', null, n[0]), h('dd', null, [n[1]]), h('small', 'sdet', n[2])]); }));
-    var s = data.stats || {};
-    return card({ id: 'sec-vcera', cls: 'd12 m12', icon: 'calendar', title: 'Od včera', note: s.generated_at ? dateTime(s.generated_at) : '' }, [
-      h('div', 'since-top', [h('span', 'verdict ' + verdictLevel, verdictText), h('p', 'sub', top ? top.text + (items.length > 1 ? ' a další' : '') : 'Žádná chyba, nic nečeká na pozornost.')]),
-      dl,
-      note('Přírůstek předplatných je čistá změna proti poslednímu dennímu snímku (premium_subscriptions nemá čas vzniku); aktivní dnes = přihlášení nebo záznam v domácnosti od půlnoci.')
+  function bandKey() {
+    return h('div', 'key', [h('span', null, [h('i', 'k-band'), 'opatrný až optimistický odhad']), h('span', null, [h('i', 'k-mid'), 'střední odhad']), h('span', null, [h('i', 'k-dot'), 'skutečnost'])]);
+  }
+  /* Řádek se skutečností, pásmem předpovědi a slovním stavem. */
+  function metricRow(name, value, low, mid, high, fmt, digits, reason) {
+    var known = has(value), none = fmt === kc || fmt === int ? Math.round(high) === 0 : false;
+    var max = Math.max(high * 1.3, known ? value * 1.05 : 0) || 1, at = function (v) { return Math.min(100, Math.max(0, 100 * v / max)) + '%'; };
+    var band = h('i'), line = h('u'), dot = h('em');
+    band.style.left = at(low); band.style.width = 'calc(' + at(high) + ' - ' + at(low) + ')';
+    line.style.left = at(mid);
+    if (known) dot.style.left = at(value);
+    var bar = h('div', 'bar', [band, line, known ? dot : null]);
+    bar.setAttribute('aria-hidden', 'true');
+    var v = none ? { cls: 'off', text: 'Čekáme až od druhého měsíce' } : known ? rate(value, low, mid, high, digits) : { cls: 'off', text: 'Chybí data' };
+    return h('div', 'metric', [
+      h('div', null, [h('p', 'sub', name), h('p', known ? 'big' : 'big none', known ? fmt(value) : 'zatím nemáme'), !known && reason ? h('p', 'sub', reason) : null]),
+      bar,
+      h('div', 'm-r', [pill(v.cls, v.text.toLowerCase()), h('p', 'sub', 'čekáme ' + fmt(mid))])
     ]);
+  }
+  function percent1(v) { return num(v) === null ? '–' : nf1.format(v) + ' %'; }
+
+  function forecastCard(f) {
+    var title = { cls: 'sum', icon: 'chart', title: 'Předpověď a skutečnost' };
+    if (!f) return card(title, [partFallback(f)]);
+    var v = payingVerdict(f), m = closedMonth(f);
+    title.extra = pill(v.cls, v.text);
+    if (v.key === 'before') {
+      return card(title, [big('Porovnání začne po vydání v App Store'), note('Měsíc 1 běží od dne vydání do konce prvního celého kalendářního měsíce, aby se neztratila stažení z prvních dní. Datum vydání se zadá jednou na serveru.')]);
+    }
+    if (!m) return card(title, [big(v.text), note('Hodnotí se jen uzavřené měsíce.')]);
+    var d = monthDate(m), a = m.actual, c = f.conversion;
+    title.title = MONTHS[d.getMonth()] + ' ' + d.getFullYear() + ', poslední uzavřený měsíc';
+    var rows = [
+      metricRow('Stažení', a.downloads, m.low.downloads, m.mid.downloads, m.high.downloads, int, 0, noDownloads(f)),
+      metricRow('Platící na konci měsíce', a.paying, m.low.paying, m.mid.paying, m.high.paying, int, 0, 'chybí denní snímek za konec měsíce'),
+      metricRow('Měsíční výnos', a.mrr, m.low.mrr, m.mid.mrr, m.high.mrr, kc, 0, 'chybí denní snímek za konec měsíce')
+    ];
+    if (c) rows.push(metricRow('Zaplatí ze stažení', c.actual, c.low, c.mid, c.high, percent1, 1, has(a.downloads) ? 'zatím není dost dat' : noDownloads(f)));
+    return card(title, [h('div', 'metrics', rows), bandKey(), note('O celkovém stavu rozhodují platící domácnosti.')]);
+  }
+
+  /* Platící domácnosti po měsících: pásmo, střední odhad a skutečnost uzavřených měsíců. */
+  function forecastChart(f) {
+    var ms = f.months, actual = ms.filter(function (m) { return m.state === 'closed' && has(m.actual.paying); });
+    var top = niceMax(Math.max.apply(null, ms.map(function (m) { return m.high.paying; }).concat(actual.map(function (m) { return m.actual.paying; }))));
+    var X = function (i) { return i / 11; }, Y = function (v) { return 1 - v / top; };
+    var at = function (i, v) { return (X(i) * 1000).toFixed(1) + ' ' + (Y(v) * 200).toFixed(1); };
+    var path = function (list) { return list.map(function (p, i) { return (i ? 'L' : 'M') + p; }).join(' '); };
+    var band = path(ms.map(function (m, i) { return at(i, m.high.paying); }).concat(ms.map(function (m, i) { return at(i, m.low.paying); }).reverse())) + ' Z';
+    var svg = sv('svg', { 'class': 'plot-svg', viewBox: '0 0 1000 200', preserveAspectRatio: 'none', 'aria-hidden': 'true' }, [
+      sv('path', { d: band, 'class': 'fc-band', 'vector-effect': 'non-scaling-stroke' }),
+      sv('path', { d: path(ms.map(function (m, i) { return at(i, m.mid.paying); })), 'class': 'fc-mid', 'vector-effect': 'non-scaling-stroke' }),
+      sv('path', { d: path(actual.map(function (m) { return at(m.n - 1, m.actual.paying); })), 'class': 'fc-act', 'vector-effect': 'non-scaling-stroke' })
+    ]);
+    var plot = h('div', 'plot fc-plot');
+    plot.setAttribute('role', 'img');
+    plot.setAttribute('aria-label', 'Platící domácnosti po měsících: pásmo předpovědi a skutečnost. Čísla jsou v tabulce Čísla po měsících.');
+    plot.appendChild(svg);
+    [0, 0.5, 1].forEach(function (g) { var line = h('i', 'grid'); line.style.top = (g * 100) + '%'; plot.appendChild(line); });
+    actual.forEach(function (m) {
+      var dot = h('i', 'fc-dot');
+      dot.style.left = (X(m.n - 1) * 100) + '%';
+      dot.style.top = (Y(m.actual.paying) * 100) + '%';
+      plot.appendChild(dot);
+    });
+    var yax = h('div', 'yax', [top, top / 2, 0].map(function (v) { return h('span', null, int(v)); }));
+    var xax = h('div', 'fc-x', ms.map(function (m, i) {
+      var label = h('span', (m.n % 2 && m.n < 11) || m.n === 12 ? null : 'liche', m.n + '.');   // liche = na úzkém displeji skryté
+      label.style.left = (X(i) * 100) + '%';
+      return label;
+    }));
+    return card({ cls: 'sum', icon: 'chart', title: 'Platící domácnosti, první rok' }, [
+      h('div', 'chart', [h('div', 'plot-row', [yax, plot]), xax]),
+      bandKey(),
+      note('Vodorovně měsíce po vydání. Plná čára je skutečnost, čárkovaná střední odhad.')
+    ]);
+  }
+
+  function monthName(m) {
+    var label = m.to || m.from ? MONTHS_SHORT[monthDate(m).getMonth()] + ' ' + monthDate(m).getFullYear() : m.n + '.';
+    return label + (m.state === 'running' ? ' · běží' : '');
+  }
+  function monthsBody(f) {
+    var cols = [['Stažení', 'downloads', int], ['Platící', 'paying', int], ['Výnos', 'mrr', kc]];
+    var actual = function (m, c) { return m.state !== 'future' && has(m.actual[c[1]]) ? c[2](m.actual[c[1]]) : null; };
+    var rows = f.months.map(function (m) {
+      var cells = [monthName(m)];
+      cols.forEach(function (c) { cells.push(c[2](m.mid[c[1]]), actual(m, c) || '–'); });
+      return cells;
+    });
+    var tbl = table(['Měsíc', 'Stažení: čekáme', 'skutečnost', 'Platící: čekáme', 'skutečnost', 'Výnos: čekáme', 'skutečnost'], rows);
+    tbl.classList.add('wide');
+    tbl.querySelectorAll('tbody tr').forEach(function (tr, i) { if (f.months[i].state === 'running') tr.className = 'now'; });
+    var list = h('ul', 'states narrow', f.months.map(function (m) {
+      return h('li', 'mrow', [h('p', null, m.to || m.from ? monthName(m) : m.n + '. měsíc')].concat(cols.map(function (c) {
+        var a = actual(m, c);
+        return h('p', 'sub', c[0] + ' ' + (a ? a + ' z ' : 'čekáme ') + c[2](m.mid[c[1]]));
+      })));
+    }));
+    return [tbl, list, note('„Čekáme“ je střední odhad. Skutečnost běžícího měsíce je průběžná.')];
+  }
+
+  function sourceBody(f) {
+    var t = f.totals || {};
+    var rows = SCENARIOS.filter(function (x) { return t[x[0]]; }).map(function (x) {
+      return [x[1], int(t[x[0]].downloads), int(t[x[0]].paying_end), kc(t[x[0]].net_czk)];
+    });
+    return [
+      note('Česko, jen iPhone. Zmrazeno ' + dayText(f.frozen) + ' ' + String(f.frozen).slice(0, 4) + '.'),
+      rows.length ? table(['Odhad', 'Stažení za rok', 'Platící na konci', 'Čistý příjem za rok'], rows) : null,
+      note('Čistý příjem je po provizi a DPH a se skutečností se neporovnává: server zná jen výnos před provizí a DPH. Měsíční výnos v předpovědi je proto dopočítaný ze stejných počtů: měsíční předplatné × 69 Kč + roční × 499 Kč / 12.')
+    ];
+  }
+
+  /* ---------- Služby ---------- */
+
+  var SERVICE_NAMES = {
+    auth: 'Přihlášení', revenuecat_webhook: 'Příjem plateb', card_share: 'Sdílení zdravotní karty', storage_purge: 'Úklid smazaných souborů',
+    video_cleanup: 'Úklid sdílených videí', apple_revoke: 'Odpojení přihlášení přes Apple', web: 'Web'
+  };
+  function serviceByKey(data) {
+    var by = {};
+    (Array.isArray(data.services) ? data.services : []).forEach(function (s) { by[s.key] = s; });
+    return by;
+  }
+  /* Řádky služeb: level ok | warn | bad | off. Neznámý nebo nenačtený stav je off a nepočítá se jako fungující. */
+  function serviceRows(data, ms) {
+    var s = data.stats || {}, st = s.state, cap = s.capacity, ext = data.external || {}, by = serviceByKey(data), rows = [];
+    var why = data.services === undefined ? 'čeká na nasazení serveru' : data.services === null ? 'nepodařilo se načíst' : 'neznámý stav';
+    function row(level, name, detail) { rows.push({ level: level, name: name, detail: detail }); }
+    function probe(key) {
+      var x = by[key], state = x ? x.state : null;
+      if (state === 'ok') return { level: 'ok', detail: 'odpovídá' };
+      if (state === 'missing') return { level: 'bad', detail: 'není nasazené' };
+      if (state === 'down') return { level: 'bad', detail: 'neodpovídá' };
+      return { level: 'off', detail: why };
+    }
+    function plain(key) { var p = probe(key); row(p.level, SERVICE_NAMES[key], p.detail); }
+
+    if (st) row('ok', 'Databáze a server', ms === null ? 'odpovídá' : 'odpovídá za ' + int(ms) + ' ms');
+    else row('off', 'Databáze a server', 'neznámý stav');
+    plain('auth');
+    var db = cap && cap.database, sto = cap && cap.storage;
+    if (db && sto && has(db.percent) && has(sto.percent)) row(db.warn || sto.warn ? 'warn' : 'ok', 'Databáze a soubory: místo', 'zaplněno ' + nf.format(Math.round(db.percent)) + ' % databáze, ' + nf.format(Math.round(sto.percent)) + ' % úložiště');
+    else row('off', 'Databáze a soubory: místo', 'neznámý stav');
+
+    var cron = st && st.cron;
+    if (!cron) row('off', 'Noční úlohy', 'neznámý stav');
+    else {
+      var server = new Date(st.server_time), bad = cron.filter(function (j) { return j.status && j.status !== 'succeeded'; });
+      var idle = cron.filter(function (j) { return !j.status || (!isNaN(server) && server - new Date(j.last_run) > 36 * HOURS); });
+      if (bad.length) row('bad', 'Noční úlohy', 'selhalo: ' + bad.map(function (j) { return j.job; }).join(', '));
+      else if (!cron.length) row('warn', 'Noční úlohy', 'žádný záznam o běhu');
+      else if (idle.length) row('warn', 'Noční úlohy', 'neběžely včas: ' + idle.map(function (j) { return j.job; }).join(', '));
+      else row('ok', 'Noční úlohy', 'všechny poslední běhy v pořádku');
+    }
+
+    var pay = probe('revenuecat_webhook'), py = data.payments;
+    if (pay.level === 'ok' && py) {
+      var last = py.last_event_at || py.last_update_at;
+      if (!last) pay.detail = 'odpovídá, ostrá platba ještě nepřišla';
+      else {
+        pay.detail = 'poslední zpráva ' + ageText(last);
+        if (Date.now() - new Date(last).getTime() > 7 * DAY && py.paying > 0) pay.level = 'warn';
+      }
+    }
+    row(pay.level, SERVICE_NAMES.revenuecat_webhook, pay.detail);
+
+    plain('card_share');
+    var purge = probe('storage_purge'), queue = st ? num(st.storage_purge_queue) : null;
+    if (purge.level === 'ok' && queue !== null) { purge.detail += queue ? ', čeká souborů: ' + int(queue) : ', nic nečeká'; if (queue > 100) purge.level = 'warn'; }
+    row(purge.level, SERVICE_NAMES.storage_purge, purge.detail);
+    plain('video_cleanup');
+    var apple = probe('apple_revoke'), noKey = data.readiness && data.readiness.apple_revoke === false;
+    if (noKey) { if (apple.level === 'ok') apple.level = 'warn'; apple.detail += ' · chybí klíč z Apple Developer'; }
+    if (by.apple_revoke && by.apple_revoke.state === 'missing') apple.detail = 'není nasazené · nutné před vydáním' + (noKey ? ' · chybí klíč z Apple Developer' : '');
+    row(apple.level, SERVICE_NAMES.apple_revoke, apple.detail);
+    plain('web');
+
+    [['apple', 'Čísla z App Store'], ['revenuecat', 'Čísla o předplatných (RevenueCat)'], ['supabase', 'Měření serveru (Supabase)']].forEach(function (d) {
+      var x = ext[d[0]];
+      if (x && x.status === 'ok') row('ok', d[1], d[0] === 'apple' && has(x.downloads) ? 'stažení za 7 dní: ' + int(x.downloads) : 'odpovídá');
+      else if (x && x.status === 'unconfigured') row('off', d[1], 'nenastaveno · chybí klíč' + (d[0] === 'apple' ? ', bez něj nepůjde porovnat stažení' : ''));
+      else if (x && x.status === 'unavailable') row('bad', d[1], 'nedostupné');
+      else row('off', d[1], data.external === undefined ? 'čeká na nasazení serveru' : data.external === null ? 'nepodařilo se načíst' : 'neznámý stav');
+    });
+    var rank = { bad: 0, off: 1, warn: 2, ok: 3 };
+    return rows.sort(function (a, b) { return rank[a.level] - rank[b.level]; });
+  }
+  function byLevel(rows, level) { return rows.filter(function (r) { return r.level === level; }); }
+  function servicesPill(rows) {
+    var bad = byLevel(rows, 'bad').length, off = byLevel(rows, 'off').length, warn = byLevel(rows, 'warn').length;
+    if (bad) return pill('bad', bad + ' ' + plural(bad, 'nefunguje', 'nefungují', 'nefunguje'));
+    if (off) return pill('off', off + ' bez údaje');
+    if (warn) return pill('w', warn + ' k hlídání');
+    return pill('ok', 'Všechny fungují');
+  }
+  function dotRow(level, name, detail, extra) {
+    var words = { ok: 'v pořádku', warn: 'pozor', bad: 'chyba', off: 'bez údaje' };
+    var i = h('i', 'sdot ' + (level === 'off' ? '' : level));
+    return h('li', 'row', [i, h('div', null, [h('p', null, [h('span', 'sr-only', words[level] + ': '), name]), detail]), extra || null]);
+  }
+  function servicesCard(data, ms) {
+    var rows = serviceRows(data, ms);
+    return card({ cls: 'sum', icon: 'pulse', title: 'Služby', extra: servicesPill(rows) }, [
+      h('ul', 'states', rows.map(function (r) { return dotRow(r.level, r.name, h('p', 'sub', r.detail)); })),
+      data.services ? null : partFallback(data.services),
+      data.external ? null : partFallback(data.external),
+      note('Tečka říká, že služba odpovídá, ne že proběhl celý postup. Neměříme: doručení e-mailů, oznámení v iPhonu a statistiky TelemetryDeck. Ty ověříte jen v jejich vlastní správě.')
+    ]);
+  }
+  function servicesSummaryCard(data, ms) {
+    var rows = serviceRows(data, ms);
+    var names = function (level) { return byLevel(rows, level).map(function (r) { return r.name; }).join(', '); };
+    var working = byLevel(rows, 'ok').length + byLevel(rows, 'warn').length;
+    var text = (working === rows.length ? 'Funguje všech ' + rows.length + '. ' : 'Funguje ' + working + ' z ' + rows.length + '. ') +
+      (names('bad') ? 'Nefunguje: ' + names('bad') + '. ' : '') + (names('off') ? 'Bez údaje: ' + names('off') + '. ' : '') + (names('warn') ? 'K hlídání: ' + names('warn') + '. ' : '');
+    return card({ cls: 'sum', icon: 'pulse', title: 'Fungují služby?', extra: servicesPill(rows) }, [h('p', 'sub', [text, pageLink('#provoz', 'Zobrazit všechny')])]);
+  }
+
+  /* ---------- Dlaždice a předplatná ---------- */
+
+  function tile(label, value, lines) {
+    return h('li', 'kt', [h('span', 'tl', label), h('b', null, value)].concat(lines.filter(Boolean).map(function (l) { return h('span', 'tc', l); })));
+  }
+  function weekText(series, field, fmt) {
+    var d = change(pts(series, field), 7);
+    return d === null ? null : signed(d, fmt) + ' za 7 dní';
+  }
+  function overviewTiles(data) {
+    var s = data.stats || {}, series = data.series || [], u = s.users || {}, r = s.revenue || {}, sn = data.since, subs = sn && sn.subs;
+    var before = data.forecast && data.forecast.phase === 'before';
+    var since = subs ? ' od ' + dayShort(subs.base_day) : '';
+    return h('ul', 'tiles', [
+      tile('Uživatelé', int(u.total), [[before ? 'testeři' : null, weekText(series, 'users', int)].filter(Boolean).join(', '), sn ? '+' + int(sn.new_users_24h) + ' za 24 h (průměr ' + nf1.format(sn.new_users_avg7) + ')' : null]),
+      tile('Aktivní za 7 dní', int(u.active_7d), [pctText(u.active_7d, u.total) + ' ze všech', sn ? 'dnes ' + int(sn.active_today) : null]),
+      tile('Platící domácnosti', int(r.paying), [before ? 'před vydáním' : weekText(series, 'paying', int), subs ? signed(subs.paying_delta) + since : null]),
+      tile('Měsíční výnos', kc(r.mrr_czk), ['před provizí a DPH', subs ? signed(subs.mrr_delta_czk, kc) + since : null])
+    ]);
+  }
+  function userTiles(data) {
+    var s = data.stats || {}, u = s.users || {}, hh = s.households || {}, p = s.pets || {};
+    return h('ul', 'tiles', [
+      tile('Uživatelé celkem', int(u.total), [weekText(data.series || [], 'users', int)]),
+      tile('Aktivní za 7 dní', int(u.active_7d), [pctText(u.active_7d, u.total) + ' ze všech']),
+      tile('Domácnosti', int(hh.total), [num(hh.avg_members) === null ? null : nf1.format(hh.avg_members) + ' člověka na domácnost']),
+      tile('Mazlíčci', int(p.total), ['psi ' + int(p.dogs) + ' · kočky ' + int(p.cats)])
+    ]);
+  }
+  function subscriptionsCard(data) {
+    var s = data.stats || {}, t = s.trial || {}, r = s.revenue || {}, py = data.payments;
+    var sum = function (period) { return (r.by_product || []).filter(function (p) { return p.period === period; }).reduce(function (a, p) { return a + (p.active || 0); }, 0); };
+    function row(level, name, detail, value) { return dotRow(level, name, detail ? h('p', 'sub', detail) : null, h('b', null, int(value))); }
+    var rows = [
+      row(num(r.paying) === null ? 'off' : 'ok', 'Platí', r.by_product ? 'měsíčně ' + int(sum('monthly')) + ' · ročně ' + int(sum('yearly')) : null, r.paying),
+      row('off', 'Ve zkušební době', int(t.trial_days || 30) + ' dní zdarma', t.in_trial),
+      row('off', 'Zkouška končí do 3 dní', null, t.ending_3d)
+    ];
+    if (py) rows.push(
+      row(py.billing_retry ? 'warn' : 'ok', 'Platba neprošla', 'App Store ji zkouší strhnout znovu', py.billing_retry),
+      row(py.ending_7d ? 'warn' : 'ok', 'Končí do 7 dní a neobnoví se', null, py.ending_7d),
+      row(py.refunded_30d + py.revoked_30d ? 'warn' : 'ok', 'Vrácené peníze za 30 dní', 'vráceno ' + int(py.refunded_30d) + ' · odvoláno ' + int(py.revoked_30d), py.refunded_30d + py.revoked_30d));
+    return card({ cls: 'sum', icon: 'money', title: 'Předplatná teď' }, [h('ul', 'states', rows), py ? null : partFallback(py)]);
   }
 
   /* ---------- Stránky, nabídka, odznaky ---------- */
 
-  var PAGES = [
-    ['k-reseni', 'K řešení', 'Co dnes chce vaši pozornost, seřazené podle závažnosti.'],
-    ['uzivatele', 'Uživatelé a cesta', 'Kolik lidí přišlo, kam došli v aplikaci, na čem ji mají a co se změnilo od včera.'],
-    ['penize', 'Peníze', 'Předplatná, výnos, zkušební doba a stav plateb.'],
-    ['kvalita', 'Kvalita aplikace', 'Co se lidem nepovedlo: selhání hlášená aplikací, bez údajů o lidech.'],
-    ['data', 'Data a bezpečnost', 'Noční kontroly správnosti dat, bezpečnostní počítadla, kapacita a obsah dat.'],
-    ['provoz', 'Provoz serveru', 'Stav serveru a plánovaných úloh, fronty a externí služby.'],
-    ['hlaseni', 'Hlášení od lidí', 'Hlášení chyb a nápadů z aplikace; vyřízené můžete označit.'],
-    ['vydani', 'Vydání a testeři', 'Kontrolní seznam před vydáním dalšího buildu a stav měřených bodů.'],
-    ['brzda', 'Nouzová brzda', 'Co je teď nastaveno, koho by nastavení zasáhlo a postup zapnutí krok za krokem.']
-  ];
+  var PAGES = [['prehled', 'Přehled'], ['uzivatele', 'Uživatelé'], ['penize', 'Peníze'], ['provoz', 'Provoz']];
   var PAGE_TITLE = {};
   PAGES.forEach(function (p) { PAGE_TITLE[p[0]] = p[1]; });
   var NO_HASH = { hlavni: true };   // odkaz „Přeskočit na obsah“ stránku nemění
-  var currentPage = 'k-reseni', pages = null, needFocus = true, visitSent = false;
+  var currentPage = 'prehled', pendingSection = null, pages = null, needFocus = true, visitSent = false;
 
-  function pageFromHash() {
-    var name = location.hash.replace(/^#/, '');
-    return PAGE_TITLE[name] ? name : 'k-reseni';
+  /* Adresa → stránka. Stará adresa se přepíše na novou a zapamatuje se sekce, kterou je potřeba rozbalit (i když data ještě nedorazila). */
+  function readHash() {
+    var name = location.hash.replace(/^#/, ''), r = route(name) || route('prehled');
+    currentPage = r.page;
+    if (r.section) pendingSection = r.section;
+    if (name && name !== r.page) history.replaceState(null, '', '#' + r.page);
   }
 
-  /* Odznak = otevřené položky z K řešení podle stránky (jen bad a watch) + dnešní tečky z existujících dat; červený = aspoň jedna bad, jantarový = jen watch. */
+  /* Odznak = otevřené položky (jen bad a watch) a tečky z existujících dat podle stránky, u Přehledu všechny; červený = aspoň jedna bad. */
   function badgeFor(page) {
     var n = 0, bad = false;
+    function hit(level) { n++; if (level === 'bad') bad = true; }
     var att = lastData && lastData.attention;
     if (att && Array.isArray(att.items)) {
       att.items.forEach(function (it) {
+        var r = route(it.page);
         if (it.state !== 'open' || (it.severity !== 'bad' && it.severity !== 'watch')) return;
-        if (page === 'k-reseni' || it.page === page) { n++; if (it.severity === 'bad') bad = true; }
+        if (page === 'prehled' || (r && r.page === page)) hit(it.severity);
       });
     }
-    if (page !== 'k-reseni') {
-      DOTS.forEach(function (k) { if (DOT_PAGE[k] === page && dotLevels[k]) { n++; if (dotLevels[k] === 'bad') bad = true; } });
-    }
+    if (page === 'prehled' || page === 'provoz') brokenServices().forEach(function () { hit('bad'); });
+    if (page !== 'prehled') DOTS.forEach(function (k) { if (DOT_PAGE[k] === page && dotLevels[k]) hit(dotLevels[k]); });
     return { n: n, bad: bad };
   }
   function refreshBadges() {
@@ -1346,45 +1579,46 @@
     });
   }
 
-  function closeMenu() {
-    $('sidebar').classList.remove('open');
-    $('nav-toggle').setAttribute('aria-expanded', 'false');
+  /* Rozbalovací sekce; obsah jsou dnešní karty beze změny. */
+  function fold(id, title, sub, body, badge) {
+    var d = h('details', 'fold', [h('summary', null, [title + ' ', h('span', 'sub', sub || ''), badge || null]), h('div', 'in', body)]);
+    d.id = id;
+    return d;
   }
-  $('nav-toggle').addEventListener('click', function () {
-    var open = !$('sidebar').classList.contains('open');
-    $('sidebar').classList.toggle('open', open);
-    this.setAttribute('aria-expanded', String(open));
-  });
+  /* Po přepnutí na starou adresu: rozbalit sekci, odrolovat k ní a dát na ni fokus. */
+  function openPending() {
+    if (!pendingSection || !pages) return false;
+    var el = $(pendingSection);
+    pendingSection = null;
+    if (!el) return false;
+    var target = el.tagName === 'DETAILS' ? el.querySelector('summary') : el.querySelector('h2');
+    if (el.tagName === 'DETAILS') el.open = true;
+    else target.tabIndex = -1;
+    el.scrollIntoView();
+    target.focus({ preventScroll: true });
+    return true;
+  }
 
-  function showPage(name, focus) {
-    currentPage = name;
-    var def = PAGES.filter(function (p) { return p[0] === name; })[0];
-    $('page-title').textContent = def[1];
-    $('page-lead').textContent = def[2];
-    document.title = def[1] + ' · Správce · Moji chlupáči';
+  function showPage(focus) {
+    $('page-title').textContent = PAGE_TITLE[currentPage];
+    document.title = PAGE_TITLE[currentPage] + ' · Správce · Moji chlupáči';
     [].forEach.call(document.querySelectorAll('.sb-nav a'), function (a) {
-      if (a.dataset.page === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      if (a.dataset.page === currentPage) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     var box = $('panels');
     box.textContent = '';
-    ((pages && pages[name]) || []).forEach(function (el) { box.appendChild(el); });
-    closeMenu();
+    ((pages && pages[currentPage]) || []).forEach(function (el) { box.appendChild(el); });
     if (!pages) { var ld = h('p', 'loading', 'Načítám…'); ld.setAttribute('role', 'status'); box.appendChild(ld); }
-    if (focus) { window.scrollTo(0, 0); $('page-title').focus({ preventScroll: true }); }
+    if (!openPending() && focus) { window.scrollTo(0, 0); $('page-title').focus({ preventScroll: true }); }
     maybeVisit();
   }
   window.addEventListener('hashchange', function () {
-    var name = location.hash.replace(/^#/, '');
-    if (NO_HASH[name]) return;
-    showPage(pageFromHash(), !$('dash').hidden);
+    if (NO_HASH[location.hash.replace(/^#/, '')]) return;
+    readHash();
+    showPage(!$('dash').hidden);
   });
-  currentPage = pageFromHash();
+  readHash();
 
-  /* Rozložení karty na stránce: d = počet z 12 sloupců na širokém displeji, m12 = celá šířka na středním. */
-  function lay(el, d, m12) {
-    el.className = el.className.replace(/\b(d\d+|m\d+)\b/g, '').replace(/\s+/g, ' ').trim() + ' d' + d + (m12 ? ' m12' : '');
-    return el;
-  }
   /* Část odpovědi, která chybí úplně (stará funkce na serveru), a část, která je null (chyba nebo časový limit), se hlásí jinou větou. */
   function reload() { if (demo) render(demoData(), null); else load(); }
   function partFallback(v) {
@@ -1395,59 +1629,23 @@
     return h('div', 'part-err', [h('p', 'sub', 'Tuto část se teď nepodařilo načíst. Zkuste to znovu.'), b]);
   }
 
-  /* ---------- Stránka K řešení (část odpovědi `attention`) ---------- */
+  /* ---------- Co vyřešit (část odpovědi `attention`) ---------- */
 
-  var SEVERITY = [
-    ['bad', 'Špatné · řešit dnes', 'r'],
-    ['watch', 'Hlídat · tento týden', 'a'],
-    ['improve', 'Dá se zlepšit · postřehy', 't']
-  ];
-  var TILE_DEF = [
-    ['active_7d', 'Aktivní, 7 dní', false], ['new_7d', 'Nové účty, 7 dní', false], ['paying', 'Platící domácnosti', false],
-    ['mrr', 'Měsíční tržby (odhad)', false], ['failures', 'Selhání aplikace, 7 dní', true], ['integrity', 'Správnost dat', false]
-  ];
+  var SEVERITY = { bad: ['bad', 'Špatné, řešit dnes', 0], watch: ['warn', 'Hlídat tento týden', 1], improve: ['off', 'Dá se zlepšit', 2] };
   var attFilter = 'all', attRoot = null;
 
-  function wantsText(n) {
-    return n + ' ' + (n === 1 ? 'věc chce' : n >= 2 && n <= 4 ? 'věci chtějí' : 'věcí chce') + ' vaši pozornost dnes.';
+  /* Služby, které nejsou nasazené nebo neodpovídají: řádky bez tlačítek, zmizí samy. */
+  function brokenServices() {
+    var list = lastData && Array.isArray(lastData.services) ? lastData.services : [];
+    return list.filter(function (s) { return (s.state === 'missing' || s.state === 'down') && SERVICE_NAMES[s.key]; });
   }
-  function attVerdict(open, hiddenBW) {
-    var bad = open.filter(function (i) { return i.severity === 'bad'; });
-    var watch = open.filter(function (i) { return i.severity === 'watch'; });
-    var improve = open.filter(function (i) { return i.severity === 'improve'; });
-    var tail = hiddenBW ? ' (' + hiddenBW + ' ' + plural(hiddenBW, 'odložená', 'odložené', 'odložených') + ')' : '';
-    if (bad.length) return { cls: 'bad', text: 'Pozor: ' + bad[0].title.replace(/[.\s]+$/, '') + '.' + tail };
-    if (watch.length) return { cls: 'watch', text: 'Aplikace běží. ' + wantsText(watch.length) + tail };
-    if (improve.length) return { cls: 'ok', text: 'Aplikace běží. Nic nehoří, jsou jen nápady na zlepšení.' + tail };
-    if (hiddenBW) return { cls: 'ok', text: 'Aplikace běží. Nic otevřeného k řešení.' + tail };
-    return { cls: 'ok', text: 'Vše v pořádku, nic k řešení.' };
-  }
-  function attCounts(open) {
-    var c = { bad: 0, watch: 0, improve: 0 };
-    open.forEach(function (i) { c[i.severity] = (c[i.severity] || 0) + 1; });
-    return 'Otevřeno: ' + c.bad + ' ' + plural(c.bad, 'špatná', 'špatné', 'špatných') + ', ' + c.watch + ' k hlídání, ' + c.improve + ' ' + plural(c.improve, 'nápad', 'nápady', 'nápadů') + '.';
-  }
-
-  function tileChange(t, worseWhenUp) {
-    if (num(t.prev) === null) return { text: 'bez srovnání', cls: 'fl' };
-    var d = t.value - t.prev, ref = t.prev_day ? 'proti ' + dayText(t.prev_day) : 'proti minulému týdnu';
-    if (d === 0) return { text: 'beze změny ' + ref, cls: 'fl' };
-    var good = worseWhenUp ? d < 0 : d > 0;
-    var amount = t.prev > 0 ? Math.max(1, Math.round(100 * Math.abs(d) / t.prev)) + ' %' : 'z ' + int(t.prev);
-    return { text: (d > 0 ? '▲ ' : '▼ ') + amount + ' ' + ref, cls: good ? 'up' : 'dn', words: good ? 'lepší' : 'horší' };
-  }
-  function tilesRow(att) {
-    var byKey = {};
-    (att.tiles || []).forEach(function (t) { byKey[t.key] = t; });
-    var cells = [];
-    TILE_DEF.forEach(function (d) {
-      var t = byKey[d[0]];
-      if (!t) return;
-      var big = d[0] === 'mrr' ? kc(t.value) : d[0] === 'integrity' ? int(t.value) + (num(t.total) === null ? '' : ' / ' + int(t.total)) : d[0] === 'failures' ? nf1.format(t.value) : int(t.value);
-      var ch = tileChange(t, d[2]);
-      cells.push(h('li', 'kt', [h('span', 'tl', d[1]), h('b', null, big), h('span', 'tc ' + ch.cls, [ch.text, ch.words ? h('span', 'sr-only', ' (' + ch.words + ')') : null])]));
-    });
-    return h('ul', 'tiles', cells);
+  function serviceItem(s) {
+    var apple = s.key === 'apple_revoke';
+    var title = apple ? 'Smazání účtu neodpojí přihlášení přes Apple' : SERVICE_NAMES[s.key] + ': nefunguje';
+    var detail = (s.state === 'missing' ? 'Funkce na serveru není nasazená' + (apple ? ', Apple ji chce před vydáním.' : '.') : 'Služba neodpovídá.') + ' Zmizí samo, až bude fungovat.';
+    var li = dotRow('bad', title, h('p', 'sub', detail), pageLink('#provoz', 'Služby'));
+    li.className = 'row it';
+    return li;
   }
 
   function itemAction(it, action, btns) {
@@ -1466,7 +1664,7 @@
   }
 
   function attItem(it) {
-    var li = h('li', 'it ' + it.severity);
+    var sev = SEVERITY[it.severity] || SEVERITY.improve, target = route(it.page);
     var btns = [];
     function button(text, action, label) {
       var b = h('button', 'btn-soft sm', text);
@@ -1476,16 +1674,17 @@
       btns.push(b);
       return b;
     }
-    li.appendChild(h('h3', 'it-t', it.title));
-    if (it.detail) li.appendChild(h('p', 'it-d', it.detail));
-    li.appendChild(h('p', 'ev', ['Podle: ', h('b', null, PAGE_TITLE[it.page] || it.page), it.evidence ? ' · ' + it.evidence : '']));
-    if (typeof it.action === 'string' && it.action.trim()) li.appendChild(h('p', 'it-a', it.action));
-    if (it.state !== 'open') li.appendChild(h('p', 'snz', it.state === 'snoozed' ? 'odloženo do ' + (it.until ? dateTime(it.until) : '–') : it.state === 'resolved' ? 'vyřešeno' : 'nezajímá mě'));
+    var body = [
+      it.detail ? h('p', 'sub', it.detail) : null,
+      h('p', 'sub ev', ['Podle: ', h('b', null, target ? PAGE_TITLE[target.page] : it.page), it.evidence ? ' · ' + it.evidence : '']),
+      typeof it.action === 'string' && it.action.trim() ? h('p', 'sub it-a', it.action) : null,
+      it.state !== 'open' ? h('p', 'snz', it.state === 'snoozed' ? 'odloženo do ' + (it.until ? dateTime(it.until) : '–') : it.state === 'resolved' ? 'vyřešeno' : 'nezajímá mě') : null
+    ];
     var acts = h('div', 'acts');
-    if (PAGE_TITLE[it.page]) {
-      var open = h('a', 'btn-dark sm', 'Otevřít');
+    if (target) {
+      var open = h('a', 'btn-soft sm', 'Otevřít');
       open.href = '#' + it.page;
-      open.setAttribute('aria-label', 'Otevřít stránku ' + PAGE_TITLE[it.page] + ': ' + it.title);
+      open.setAttribute('aria-label', 'Otevřít ' + PAGE_TITLE[target.page] + ': ' + it.title);
       acts.appendChild(open);
     }
     if (it.state === 'open') {
@@ -1503,7 +1702,9 @@
     } else {
       acts.appendChild(button('Vrátit', 'reopen', 'Vrátit mezi otevřené'));
     }
-    li.appendChild(acts);
+    var li = dotRow(sev[0], it.title, body, acts);
+    li.className = 'row it';
+    li.querySelector('.sr-only').textContent = sev[1] + ': ';
     return li;
   }
 
@@ -1513,70 +1714,53 @@
     var body = list.length ? h('ul', 'log', list.map(function (c) {
       return h('li', c.bad ? 'bad' : null, [h('time', null, dateTime(c.at)), c.bad ? h('span', 'pill r', 'pozor') : null, h('span', 'ch-t', c.text)]);
     })) : h('p', 'sub', 'Nic nového.');
-    return card({ cls: 'att-card', icon: 'calendar', title: 'Co se změnilo od vaší poslední návštěvy', extra: right }, [body]);
+    return card({ icon: 'calendar', title: 'Co se změnilo od poslední návštěvy', extra: right }, [body]);
   }
   function releasePanel(att) {
     var checks = att.release && Array.isArray(att.release.checks) ? att.release.checks : [];
     var words = { ok: 'v pořádku', watch: 'pozor', bad: 'chyba' };
-    var link = h('a', 'note', 'Vydání a testeři');
-    link.href = '#vydani';
     var body = checks.length ? h('ul', 'rel', checks.map(function (c) {
       return h('li', null, [h('span', null, c.label), h('span', 'pill ' + (c.status === 'ok' ? 'g' : c.status === 'bad' ? 'r' : 'a'), [h('span', 'sr-only', (words[c.status] || c.status) + ': '), c.value])]);
     })) : h('p', 'sub', 'Žádné kontroly.');
-    return card({ cls: 'att-card', icon: 'list', title: 'Lze vydat další build?', extra: link }, [body]);
+    return card({ icon: 'list', title: 'Lze vydat další build?' }, [body]);
   }
 
   function drawAttention() {
-    var att = lastData && lastData.attention;
-    if (!attRoot || !att) return;
+    if (!attRoot) return;
+    var att = lastData && lastData.attention, ready = !!(att && Array.isArray(att.items));
     attRoot.textContent = '';
-    var items = Array.isArray(att.items) ? att.items : [];
+    var items = ready ? att.items : [];
     var open = items.filter(function (i) { return i.state === 'open'; });
     var hidden = items.filter(function (i) { return i.state !== 'open'; });
-    var hiddenBW = hidden.filter(function (i) { return (i.state === 'snoozed' || i.state === 'resolved') && (i.severity === 'bad' || i.severity === 'watch'); }).length;
-    var v = attVerdict(open, hiddenBW);
-    attRoot.appendChild(h('div', 'verdict-bar ' + v.cls, [h('span', 'vdot'), h('div', null, [h('p', 'v-t', v.text), h('p', 'v-s', attCounts(open))])]));
-    var failed = Array.isArray(att.rules_failed) ? att.rules_failed : [];
+    var shown = attFilter === 'hidden' ? hidden : attFilter === 'new' ? open.filter(function (i) { return i.is_new; }) : open;
+    var rank = function (i) { return (SEVERITY[i.severity] || SEVERITY.improve)[2]; };
+    var rows = shown.slice().sort(function (a, b) { return rank(a) - rank(b); }).map(attItem);
+    if (attFilter === 'all') rows = brokenServices().map(serviceItem).concat(rows);
+
+    var filters = null;
+    if (ready) {
+      filters = h('div', 'filters', [['new', 'Jen nové'], ['hidden', 'Skryté (' + hidden.length + ')']].map(function (f) {
+        var b = h('button', null, f[1]);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(attFilter === f[0]));
+        b.addEventListener('click', function () { attFilter = attFilter === f[0] ? 'all' : f[0]; drawAttention(); });
+        return b;
+      }));
+      filters.setAttribute('role', 'group');
+      filters.setAttribute('aria-label', 'Které položky ukázat');
+    }
+    var body = [];
+    var failed = ready && Array.isArray(att.rules_failed) ? att.rules_failed : [];
     if (failed.length) {
       var rf = h('p', 'rules-fail', 'Některá pravidla se nepodařilo vyhodnotit (' + failed.length + ').');
       rf.setAttribute('role', 'status');
       rf.title = failed.join(', ');
-      attRoot.appendChild(rf);
+      body.push(rf);
     }
-    attRoot.appendChild(tilesRow(att));
-
-    var shown = attFilter === 'hidden' ? hidden : attFilter === 'new' ? open.filter(function (i) { return i.is_new; }) : open;
-    var filters = h('div', 'filters');
-    filters.setAttribute('role', 'group');
-    filters.setAttribute('aria-label', 'Které položky ukázat');
-    [['all', 'Vše'], ['new', 'Jen nové od poslední návštěvy'], ['hidden', 'Skryté (' + hidden.length + ')']].forEach(function (f) {
-      var b = h('button', null, f[1]);
-      b.type = 'button';
-      b.setAttribute('aria-pressed', String(attFilter === f[0]));
-      b.addEventListener('click', function () { attFilter = f[0]; drawAttention(); });
-      filters.appendChild(b);
-    });
-    attRoot.appendChild(filters);
-
-    var cols = SEVERITY.map(function (sv) {
-      var list = shown.filter(function (i) { return i.severity === sv[0]; });
-      return h('section', 'att-col', [
-        h('h2', 'att-h ' + sv[2], [h('span', 'adot ' + sv[2]), sv[1], h('span', 'sr-only', ' (' + list.length + ')')]),
-        list.length ? h('ul', 'its', list.map(attItem)) : h('p', 'sub', attFilter === 'hidden' ? 'Nic skrytého.' : attFilter === 'new' ? 'Nic nového.' : 'Nic.')
-      ]);
-    });
-    attRoot.appendChild(h('div', 'att-cols', cols));
-    attRoot.appendChild(h('div', 'att-two', [changesPanel(att), releasePanel(att)]));
-  }
-
-  function attentionPage(data) {
-    attRoot = h('div', 'att');
-    if (!data.attention || !Array.isArray(data.attention.items)) {
-      attRoot.appendChild(card({ cls: 'd12 m12', icon: 'list', title: 'K řešení' }, [partFallback(data.attention)]));
-      return attRoot;
-    }
-    drawAttention();
-    return attRoot;
+    if (rows.length) body.push(h('ul', 'states', rows));
+    else if (ready) body.push(note(attFilter === 'hidden' ? 'Nic skrytého.' : attFilter === 'new' ? 'Nic nového.' : 'Nic nečeká.'));
+    if (!ready) body.push(partFallback(att));
+    attRoot.appendChild(card({ cls: 'sum', icon: 'list', title: 'Co vyřešit', extra: filters }, body));
   }
 
   /* ---------- Kvalita aplikace: tabulky ze zdraví aplikace ---------- */
@@ -1587,7 +1771,7 @@
     return cols;
   }
   function failuresByBuildCard(hl) {
-    var head = { cls: 'd6 m6', icon: 'pulse', title: 'Selhání podle buildu', note: 'nejčastější druh' };
+    var head = { icon: 'pulse', title: 'Selhání podle buildu', note: 'nejčastější druh' };
     if (!hl || !hl.builds.length) return card(head, [empty('Zatím bez dat.', 'pulse')]);
     var rows = healthCols(hl).map(function (c) {
       var top = null;
@@ -1599,7 +1783,7 @@
       note('Podíl aktivních instalací buildu, na kterých se nejčastější druh selhání stal; do 20 aktivních instalací jen počet.')]);
   }
   function failureKindsCard(hl) {
-    var head = { cls: 'd6 m6', icon: 'chart', title: 'Co selhává' };
+    var head = { icon: 'chart', title: 'Co selhává' };
     if (!hl || !hl.builds.length) return card(head, [empty('Zatím bez dat.', 'chart')]);
     head.note = 'posledních ' + hl.days + ' dní';
     var cols = healthCols(hl);
@@ -1618,7 +1802,7 @@
   function code(text) { return h('pre', 'code', h('code', null, text)); }
 
   function brakeStatusCard(st) {
-    var head = { id: 'sec-brzda', cls: 'd6 m12', icon: 'shield', title: 'Co je nastaveno teď' };
+    var head = { id: 'sec-brzda', icon: 'shield', title: 'Co je nastaveno teď' };
     if (st === undefined || st === null || typeof st !== 'object') return card(head, [partFallback(st)]);
     var min = num(st.min_build), block = num(st.block_build), msg = typeof st.message === 'string' && st.message ? st.message : null, maint = st.maintenance === true;
     var rows = [];
@@ -1630,7 +1814,7 @@
     return card(head, [h('span', 'verdict warn', 'Brzda je nastavená'), h('ul', 'states', rows)]);
   }
   function brakeBuildsCard(st, hl) {
-    var head = { cls: 'd6 m12', icon: 'phone', title: 'Koho by nastavení zasáhlo' };
+    var head = { icon: 'phone', title: 'Koho by nastavení zasáhlo' };
     if (!hl || !hl.builds.length) return card(head, [empty('Zatím bez dat o buildech: přibude s buildem 41.', 'phone')]);
     var min = st ? num(st.min_build) : null, block = st ? num(st.block_build) : null;
     var minListed = Math.min.apply(null, hl.builds.map(function (b) { return Number(b.build); }).filter(isFinite).concat([Infinity]));
@@ -1669,7 +1853,7 @@
       h('li', null, ['Ověřte, co server teď říká:', code('supabase db query --linked "select public.app_status()"')]),
       h('li', null, [h('b', null, 'VRÁTIT VŠE'), ' (žádný stupeň, žádná zpráva, žádná údržba):', code('supabase db query --linked "select public.admin_app_status_set(null, null, null, false, null)"'), 'Zpráva a údržba zmizí z telefonů nejpozději za 6 hodin (do dalšího dotazu aplikace).'])
     ]);
-    return card({ cls: 'd12 m12', icon: 'list', title: 'Jak brzdu zapnout, krok za krokem', note: 'jen postup, tady se nic nenastavuje' }, [
+    return card({ icon: 'list', title: 'Jak brzdu zapnout, krok za krokem', note: 'jen postup, tady se nic nenastavuje' }, [
       steps,
       h('h3', null, 'Pojistky'),
       h('ul', 'bul', [
@@ -1727,34 +1911,84 @@
 
   function render(data, ms) {
     lastData = data; lastMs = ms;
-    var s = data.stats || {}, series = data.series || [];
+    var s = data.stats || {}, series = data.series || [], f = data.forecast, att = data.attention;
     DOTS.forEach(function (k) { dotLevels[k] = null; });
     var hl = data.health;
-    var ig = integrityCards(data.integrity);
+    var opened = [];   // sekce, které správce rozbalil, po překreslení zůstanou rozbalené
+    Object.keys(pages || {}).forEach(function (k) { pages[k].forEach(function (el) { if (el.open) opened.push(el.id); }); });
+
+    attRoot = h('div', 's-resit');
+    attRoot.id = 's-resit';
+    drawAttention();
+    var changes = att && Array.isArray(att.changes) ? att.changes.length : null;
+
+    var reportsSub = h('span', 'st w', '');
+    var reports = reportsCard(data.reports, ctx, function (openCount) {
+      reportsSub.textContent = openCount + ' ' + plural(openCount, 'nevyřízené', 'nevyřízená', 'nevyřízených');
+      reportsSub.hidden = !openCount;
+    });
+    var dev = s.devices;
+    var failures = hl && hl.builds ? hl.builds.concat(hl.older ? [hl.older] : []).reduce(function (a, b) {
+      return a + (b.kinds || []).reduce(function (x, k) { return x + (k.events || 0); }, 0);
+    }, 0) : null;
+    var ig = data.integrity && Array.isArray(data.integrity.checks) && data.integrity.checks.length ? igSummary(data.integrity.checks) : null;
+    var rd = data.readiness, done = rd ? rd.checklist.filter(function (c) { return c.done_at; }).length : 0;
+    var brake = data.app_status;
+    var braked = brake && (num(brake.min_build) !== null || num(brake.block_build) !== null || brake.message || brake.maintenance === true);
+    var ready = f && Array.isArray(f.months) && f.months.length;
+
     pages = {
-      'k-reseni': [attentionPage(data)],
-      'uzivatele': [lay(sinceCard(data), 12, true), lay(heroCard(s, series), 12, true), lay(growthCard(s, series), 12, true), lay(funnelCard(data.funnel), 12, true), lay(devicesCard(s), 12, true), supportCard()],
-      'penize': [lay(revenueCard(s, series), 5), lay(trialCard(s), 7, true), lay(paymentsCard(data.payments), 12, true)],
-      'kvalita': [lay(healthCard(hl), 12, true), failuresByBuildCard(hl), failureKindsCard(hl)],
-      'data': ig.map(function (c, i) { return lay(c, ig.length === 1 ? 12 : i < 3 ? 4 : 6, i === 0); }).concat([lay(securityCard(data.security), 12, true), lay(capacityCard(s, series), 12, true),
-        lay(householdsCard(s), 5), lay(recordsCard(s), 7), lay(petsCard(s), 4), lay(breedsCard(s), 8)]),
-      'provoz': [lay(stateCard(s, ms), 12, true), externalCard(data.external)],
-      'hlaseni': [lay(reportsCard(data.reports, ctx), 12, true)],
-      'vydani': [lay(readinessCard(data.readiness, data, ctx), 12, true)],
-      'brzda': [brakeStatusCard(data.app_status), brakeBuildsCard(data.app_status, hl), brakeHowtoCard()]
+      prehled: [
+        verdictCard(f),
+        overviewTiles(data),
+        attRoot,
+        att && Array.isArray(att.changes) ? fold('s-zmeny', 'Co se změnilo od poslední návštěvy', changes + ' ' + plural(changes, 'událost', 'události', 'událostí'), [changesPanel(att)]) : null,
+        servicesSummaryCard(data, ms)
+      ],
+      uzivatele: [
+        userTiles(data),
+        funnelCard(data.funnel),
+        growthCard(s, series),
+        fold('s-tydny', 'Týdenní skupiny registrací', 'po týdnech za 30 dní', [cohortsCard(data.funnel)]),
+        fold('s-hlaseni', 'Hlášení od lidí', 'chyby a nápady z aplikace', [reports], reportsSub),
+        fold('s-zarizeni', 'Zařízení a verze aplikace', dev && dev.total ? 'instalací celkem ' + int(dev.total) : 'zatím bez dat', [devicesCard(s)]),
+        supportCard()
+      ],
+      penize: [
+        forecastCard(f),
+        ready ? forecastChart(f) : null,
+        ready ? fold('s-mesice', 'Čísla po měsících', 'stažení, platící, výnos', monthsBody(f)) : null,
+        subscriptionsCard(data),
+        fold('s-zkouska', 'Zkušební doba a konverze', 'kolik lidí po zkoušce zaplatí', [trialCard(s)]),
+        fold('s-platby', 'Výnos a platby', 'podle předplatného, zprávy, sandbox', [revenueCard(s, series), paymentsCard(data.payments)]),
+        ready ? fold('s-zdroj', 'Z čeho předpověď vychází', 'zmrazeno ' + dayText(f.frozen) + ' ' + String(f.frozen).slice(0, 4), sourceBody(f)) : null
+      ],
+      provoz: [
+        servicesCard(data, ms),
+        fold('s-obsah', 'Obsah aplikace', 'záznamy, plemena, čipy', [householdsCard(s), recordsCard(s), petsCard(s), breedsCard(s)]),
+        fold('s-selhani', 'Selhání aplikace', failures === null ? '' : int(failures) + ' za ' + hl.days + ' dní', [healthCard(hl), failuresByBuildCard(hl), failureKindsCard(hl)]),
+        fold('s-spravnost', 'Správnost dat', ig ? ig.ok + ' z ' + ig.total + ' v pořádku' : '', integrityCards(data.integrity), ig && ig.bad + ig.warn ? h('span', 'st ' + (ig.bad ? 'bad' : 'w'), String(ig.bad + ig.warn)) : null),
+        fold('s-bezpecnost', 'Bezpečnost a kapacita', 'počítadla, místo, úlohy, externí služby', [securityCard(data.security), capacityCard(s, series), stateCard(s, ms), externalCard(data.external)]),
+        fold('s-vydani', 'Před vydáním verze', rd ? done + ' z ' + rd.checklist.length + ' hotovo' : '', [att && att.release ? releasePanel(att) : null, readinessCard(rd, data, ctx)]),
+        fold('s-brzda', 'Nouzová brzda', brake ? (braked ? 'nastavená' : 'vypnutá') : '', [brakeStatusCard(brake), brakeBuildsCard(brake, hl), brakeHowtoCard()], braked ? pill('w', 'zapnutá') : null)
+      ]
     };
+    Object.keys(pages).forEach(function (k) {
+      pages[k] = pages[k].filter(Boolean);
+      pages[k].forEach(function (el) { if (opened.indexOf(el.id) >= 0) el.open = true; });
+    });
     var hw = healthWorst(hl);
     setDot('zdravi', hw.level === 'ok' ? null : hw.level);
     igNav(data.integrity);
     refreshBadges();
     $('updated').textContent = 'Stav dat k ' + dateTime(s.generated_at) + '.';
     $('loaded').textContent = 'Načteno v ' + new Date().toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) + '.';
-    showPage(currentPage, needFocus);
+    showPage(needFocus);
     needFocus = false;
   }
-  /* Návštěva se hlásí serveru jen při zobrazené stránce K řešení, jednou za přihlášení; nečeká se na odpověď a chyba se ignoruje. */
+  /* Návštěva se hlásí serveru jen při zobrazeném Přehledu (tam je Co vyřešit), jednou za přihlášení; nečeká se na odpověď a chyba se ignoruje. */
   function maybeVisit() {
-    if (visitSent || demo || !session || currentPage !== 'k-reseni' || !lastData || !lastData.attention || !Array.isArray(lastData.attention.items)) return;
+    if (visitSent || demo || !session || currentPage !== 'prehled' || !lastData || !lastData.attention || !Array.isArray(lastData.attention.items)) return;
     visitSent = true;
     api('POST', '', { op: 'visit' }).catch(function () { /* ignoruje se */ });
   }
@@ -1877,6 +2111,50 @@
     return { min_build: null, block_build: null, message: null, maintenance: null };
   }
 
+  /* Ukázková předpověď a služby: vymyšlená kulatá čísla. ?stav=pred (výchozí) | bezi | slabe | chyba | stara (stará funkce na serveru). */
+  function demoForecast(state) {
+    var SC = { low: [300, 200, 5, 30, 2], mid: [600, 400, 20, 60, 3], high: [900, 600, 40, 90, 4] };   // stažení 1. měsíc, další; přírůstek platících; výnos na platícího; konverze
+    var live = state === 'bezi' || state === 'slabe' || state === 'stara';
+    var now = new Date(), first = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+    var actual = state === 'slabe' ? [[250, 0, 0], [150, 3, 150]] : [[650, 0, 0], [410, 24, 1500]];
+    var months = [], i;
+    var expect = function (k, m) { var c = SC[k]; return { downloads: m ? c[1] : c[0], paying: m * c[2], mrr: m * c[2] * c[3] }; };
+    for (i = 0; i < 12; i++) {
+      var from = new Date(first.getFullYear(), first.getMonth() + i, 1), to = new Date(first.getFullYear(), first.getMonth() + i + 1, 0);
+      var st = !live ? 'future' : i < 2 ? 'closed' : i === 2 ? 'running' : 'future';
+      var a = st === 'closed' ? actual[i] : st === 'running' ? [null, actual[1][1] + 6, actual[1][2] + 300] : [null, null, null];
+      months.push({ n: i + 1, from: live ? isoDay(from) : null, to: live ? isoDay(to) : null, state: st,
+        low: expect('low', i), mid: expect('mid', i), high: expect('high', i), actual: { downloads: a[0], paying: a[1], mrr: a[2] } });
+    }
+    var total = function (k) { var c = SC[k]; return { downloads: c[0] + 11 * c[1], paying_end: 11 * c[2], net_czk: 11 * c[2] * c[3] * 5 }; };
+    return {
+      frozen: '2026-11-20', launch: live ? isoDay(first) : null, phase: live ? 'running' : 'before', downloads_status: live ? 'ok' : 'unconfigured', last_closed: live ? 2 : null, months: months,
+      conversion: { low: SC.low[4], mid: SC.mid[4], high: SC.high[4], actual: !live ? null : state === 'slabe' ? 2.2 : 3.2 },
+      totals: { low: total('low'), mid: total('mid'), high: total('high') }
+    };
+  }
+  function demoServices(state) {
+    return ['auth', 'revenuecat_webhook', 'card_share', 'storage_purge', 'video_cleanup', 'apple_revoke', 'web'].map(function (k) {
+      return { key: k, state: k === 'apple_revoke' && state === 'pred' && !demoEmpty ? 'missing' : 'ok', ms: 120 };
+    });
+  }
+  function demoScenario(data) {
+    var state = ['bezi', 'slabe', 'chyba', 'stara'].indexOf(qs.get('stav')) >= 0 ? qs.get('stav') : 'pred';
+    var r = data.stats.revenue;
+    data.series.forEach(function (p, i) { p.paying = Math.round(i * r.paying / Math.max(1, data.series.length - 1)); });
+    if (state === 'chyba') { data.forecast = null; data.services = null; data.external = null; return data; }
+    if (state !== 'stara') { data.forecast = demoForecast(state); data.services = demoServices(state); }
+    else data.series.forEach(function (p) { delete p.paying; });
+    if (state === 'pred') {
+      data.external.apple = { status: 'unconfigured' };
+      data.stats.revenue = Object.assign({}, r, { paying: 0, mrr_czk: 0, arr_czk: 0, mrr_prev_czk: 0, by_product: r.by_product.map(function (p) { return Object.assign({}, p, { active: 0, monthly_czk: 0 }); }) });
+      data.payments = Object.assign({}, data.payments, { paying: 0, billing_retry: 0, grace: 0, ending_7d: 0, last_event_at: null, last_update_at: null });
+      data.since = Object.assign({}, data.since, { subs: null });
+      data.series.forEach(function (p) { p.paying = 0; p.mrr_czk = 0; });
+    } else data.readiness = Object.assign({}, data.readiness, { apple_revoke: true });
+    return data;
+  }
+
   function demoData() {
     var series = [], now = new Date();
     for (var i = 89; i >= 0; i--) {
@@ -1895,7 +2173,7 @@
     var data = {
       integrity: demoIntegrity(), attention: demoAttention(), app_status: demoStatus(),
       since: demoOverview.since, reports: demoOverview.reports, health: demoOverview.health, funnel: demoOverview.funnel, payments: demoOverview.payments, security: demoOverview.security, readiness: demoOverview.readiness,
-      external: { facebook: { status: 'ok', name: 'Moji chlupáči', usage: { call_count: 3, total_cputime: 1.5, total_time: 2 } }, apple: { status: 'ok', downloads: 41, units: 52, missing: 1, days: [] }, revenuecat: { status: 'ok', currency: 'CZK', metrics: [{ id: 'active_trials', name: 'Zkušební doby', value: 9, unit: '' }, { id: 'active_subscriptions', name: 'Předplatná', value: 31, unit: '' }, { id: 'mrr', name: 'MRR', value: 1480, unit: 'Kč' }] }, supabase: { status: 'ok', interval: '7day', rest: 18420, auth: 1310, storage: 940, realtime: 0 }, google: { status: 'unconfigured' }, telemetrydeck: { status: 'unconfigured' } },
+      external: { apple: { status: 'ok', downloads: 41, units: 52, missing: 1, days: [] }, revenuecat: { status: 'ok', currency: 'CZK', metrics: [{ id: 'active_trials', name: 'Zkušební doby', value: 9, unit: '' }, { id: 'active_subscriptions', name: 'Předplatná', value: 31, unit: '' }, { id: 'mrr', name: 'MRR', value: 1480, unit: 'Kč' }] }, supabase: { status: 'ok', interval: '7day', rest: 18420, auth: 1310, storage: 940, realtime: 0 } },
       series: series,
       stats: {
         generated_at: new Date(Date.now() - 25 * 60000).toISOString(),
@@ -1940,7 +2218,7 @@
     };
     if (demoPart === 'error') { data.attention = null; data.app_status = null; }
     if (demoPart === 'missing') { delete data.attention; delete data.app_status; }
-    return data;
+    return demoScenario(data);
   }
 
   /* ---------- Přihlášení (Supabase Auth, heslo + TOTP) a načtení ---------- */
@@ -2010,6 +2288,7 @@
     if (s) auth('POST', '/logout?scope=local', null, s.access).catch(function () { /* stejně je zahozená */ });
     $('panels').textContent = '';
     pages = null;
+    attRoot = null;
     needFocus = true;
     visitSent = false;
     refreshBadges();
@@ -2066,7 +2345,7 @@
   function load() {
     if (!session) return logout();
     fail($('dash-error'), '');
-    if (!pages) showPage(currentPage, false);
+    if (!pages) showPage(false);
     $('refresh').disabled = true;
     var t0 = performance.now();
     return fresh()
