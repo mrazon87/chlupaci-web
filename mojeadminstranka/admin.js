@@ -61,10 +61,18 @@
   var ROUTES = {
     'prehled': ['prehled', null], 'uzivatele': ['uzivatele', null], 'penize': ['penize', null], 'provoz': ['provoz', null],
     'k-reseni': ['prehled', 's-resit'], 'kvalita': ['provoz', 's-selhani'], 'data': ['provoz', 's-spravnost'],
-    'hlaseni': ['uzivatele', 's-hlaseni'], 'vydani': ['provoz', 's-vydani'], 'brzda': ['provoz', 's-brzda']
+    'hlaseni': ['uzivatele', 's-hlaseni'], 'vydani': ['provoz', 's-vydani'], 'brzda': ['provoz', 's-brzda'],
+    'kapacita': ['provoz', 's-bezpecnost']
   };
   function route(name) {
     return Object.prototype.hasOwnProperty.call(ROUTES, name) ? { page: ROUTES[name][0], section: ROUTES[name][1] } : null;
+  }
+
+  /* Položka K řešení: místo v úložišti server posílá se stejnou stránkou jako správnost dat, sekce je ale jiná. */
+  function itemTarget(it) { return it.key === 'storage' || it.key === 'videos' ? 'kapacita' : it.page; }
+  /* Rady ze serveru jmenují dřívější stránky. */
+  function actionText(s) {
+    return String(s).replace('Provoz serveru', 'Provoz').replace('Kvalitu aplikace', 'Selhání aplikace').replace('Data a bezpečnost', 'Bezpečnost a kapacitu');
   }
 
   /* ---------- Pomocné funkce ---------- */
@@ -1254,7 +1262,7 @@
     } else if (v.key === 'nodata') {
       body = [big('Chybí data'), h('p', 'sub', ['Počet platících za poslední uzavřený měsíc zatím nemáme. ', pageLink('#penize', 'Zobrazit předpověď')])];
     } else {
-      var when = 'V ' + MONTHS_IN[monthDate(m).getMonth()], actual = Math.round(m.actual.paying), expected = Math.round(m.mid.paying);
+      var when = 'V ' + MONTHS_IN[monthDate(m).getMonth()] + (m.n === 12 ? ' ' + monthDate(m).getFullYear() : ''), actual = Math.round(m.actual.paying), expected = Math.round(m.mid.paying);
       var yes = v.key === 'low' ? 'Skoro.' : v.key === 'below' ? 'Ne.' : 'Ano.';
       var more = [];
       if (v.key === 'below') {
@@ -1664,7 +1672,7 @@
   }
 
   function attItem(it) {
-    var sev = SEVERITY[it.severity] || SEVERITY.improve, target = route(it.page);
+    var sev = SEVERITY[it.severity] || SEVERITY.improve, target = route(itemTarget(it));
     var btns = [];
     function button(text, action, label) {
       var b = h('button', 'btn-soft sm', text);
@@ -1677,13 +1685,13 @@
     var body = [
       it.detail ? h('p', 'sub', it.detail) : null,
       h('p', 'sub ev', ['Podle: ', h('b', null, target ? PAGE_TITLE[target.page] : it.page), it.evidence ? ' · ' + it.evidence : '']),
-      typeof it.action === 'string' && it.action.trim() ? h('p', 'sub it-a', it.action) : null,
+      typeof it.action === 'string' && it.action.trim() ? h('p', 'sub it-a', actionText(it.action)) : null,
       it.state !== 'open' ? h('p', 'snz', it.state === 'snoozed' ? 'odloženo do ' + (it.until ? dateTime(it.until) : '–') : it.state === 'resolved' ? 'vyřešeno' : 'nezajímá mě') : null
     ];
     var acts = h('div', 'acts');
     if (target) {
       var open = h('a', 'btn-soft sm', 'Otevřít');
-      open.href = '#' + it.page;
+      open.href = '#' + itemTarget(it);
       open.setAttribute('aria-label', 'Otevřít ' + PAGE_TITLE[target.page] + ': ' + it.title);
       acts.appendChild(open);
     }
