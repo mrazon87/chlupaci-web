@@ -109,6 +109,9 @@
 .admin .notice{background:var(--accent-soft);color:var(--accent-ink);border:1px solid var(--accent-line);border-radius:8px;font-size:14px;line-height:20px}
 .admin .chk .box{color:var(--on-ink)}
 
+.admin .card > .btn-dark{align-self:flex-start;min-width:200px}
+.admin .tbl.wk th{white-space:nowrap}
+
 /* grafy */
 .admin .plot{height:200px}
 
@@ -161,7 +164,6 @@
 .fold > .in{display:flex;flex-direction:column;gap:12px;padding:0 16px 16px;min-width:0}
 .admin .fold > .in > .card{border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0 0}
 .admin .fold > .in > .card:only-child > .card-head h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.fold .wide{display:table}
 .fold .narrow{display:none}
 .fold .tbl tr.now > *{background:var(--on-card)}
 .mrow{padding:8px 0;font-weight:600}
@@ -215,7 +217,6 @@
   .metric .m-r{grid-column:2;grid-row:1}
   .fold .wide{display:none}
   .fold .narrow{display:flex}
-  .fold .tbl-wrap:has(> .wide){display:none}
   .fc-x .liche{visibility:hidden}
 }
 @media (max-width:480px){

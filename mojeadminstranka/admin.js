@@ -742,7 +742,7 @@
     cizi_rodic: ['Záznam navázaný na data jiné domácnosti',
       'Záznam (například očkování) ukazuje na mazlíčka z jiné domácnosti. Server to běžně odmítne, vznikne jen obejitím pravidel.',
       'Ano: mohl by odhalit nebo propojit data dvou domácností.',
-      'Záznam smazat nebo přesunout, dohledat, jak vznikl (docs/analyzy), a před dalším nasazením ověřit hlídací pravidla.'],
+      'Záznam smazat nebo přesunout, dohledat, jak vznikl, a před dalším nasazením ověřit hlídací pravidla.'],
     zivy_pod_smazanym: ['Živý záznam pod smazaným mazlíčkem',
       'Smazání mazlíčka smaže i jeho záznamy; živý záznam vznikne pozdním zápisem ze starého zařízení nebo vrácením jednoho záznamu z Koše.',
       'Nikoho neohrožuje. Záznam není nikde vidět, protože mazlíček je v Koši.',
@@ -1361,7 +1361,7 @@
       return cells;
     });
     var tbl = table(['Měsíc', 'Stažení: čekáme', 'skutečnost', 'Platící: čekáme', 'skutečnost', 'Výnos: čekáme', 'skutečnost'], rows);
-    tbl.classList.add('wide');
+    tbl.classList.add('wide');   // obal tabulky: na úzkém displeji ho nahradí seznam
     tbl.querySelectorAll('tbody tr').forEach(function (tr, i) { if (f.months[i].state === 'running') tr.className = 'now'; });
     var list = h('ul', 'states narrow', f.months.map(function (m) {
       return h('li', 'mrow', [h('p', null, m.to || m.from ? monthName(m) : m.n + '. měsíc')].concat(cols.map(function (c) {
@@ -1952,7 +1952,7 @@
         fold('s-tydny', 'Týdenní skupiny registrací', 'po týdnech za 30 dní', [cohortsCard(data.funnel)]),
         fold('s-hlaseni', 'Hlášení od lidí', 'chyby a nápady z aplikace', [reports], reportsSub),
         fold('s-zarizeni', 'Zařízení a verze aplikace', dev && dev.total ? 'instalací celkem ' + int(dev.total) : 'zatím bez dat', [devicesCard(s)]),
-        supportCard()
+        fold('s-podpora', 'Podpora', 'e-mail podpory', [supportCard()])
       ],
       penize: [
         forecastCard(f),

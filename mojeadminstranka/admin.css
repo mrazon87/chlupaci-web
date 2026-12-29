@@ -313,7 +313,7 @@ html:not(.unframed) body { display: none; }
 .irow.bad .ival { color: var(--red-ink); }
 .irow.warn .ival { color: var(--amber-ink); }
 .sdot.info { background: transparent; box-shadow: inset 0 0 0 2px var(--quiet); }
-.irow .how { flex: 1 0 100%; margin: 0 0 6px 22px; }
+.irow .how { flex: 0 0 calc(100% - 22px); margin: 0 0 6px 22px; }
 .irow .how summary { cursor: pointer; display: inline-block; min-height: 44px; line-height: 44px; font-size: 13px; font-weight: 600; color: var(--accent-ink); }
 .irow .how summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .irow .how dl { margin: 4px 0 0; padding: 12px 14px; border-radius: 14px; background: var(--on-card); }
